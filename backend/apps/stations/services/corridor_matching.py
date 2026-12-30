@@ -10,6 +10,7 @@ Important limitation:
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -21,6 +22,7 @@ EARTH_RADIUS_METERS = 6371008.8
 METERS_PER_MILE = 1609.344
 MILES_PER_LAT_DEGREE_MIN = 68.7
 MILES_PER_LON_DEGREE_EQUATOR = 69.172
+GRID_CELL_DEGREES = 0.25
 
 
 def haversine_miles(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
@@ -148,6 +150,23 @@ def _build_segments(coords: list, corridor_miles: float) -> list[_RouteSegment]:
     return segments
 
 
+def _build_segment_grid(
+    segments: list[_RouteSegment],
+    cell_size: float = GRID_CELL_DEGREES,
+) -> dict[tuple[int, int], list[_RouteSegment]]:
+    """Index segments by padded 2D grid cells so each station checks O(1) nearby segments."""
+    grid: dict[tuple[int, int], list[_RouteSegment]] = defaultdict(list)
+    for seg in segments:
+        r_start = math.floor(seg.min_lat / cell_size)
+        r_end = math.floor(seg.max_lat / cell_size)
+        c_start = math.floor(seg.min_lon / cell_size)
+        c_end = math.floor(seg.max_lon / cell_size)
+        for r in range(r_start, r_end + 1):
+            for c in range(c_start, c_end + 1):
+                grid[(r, c)].append(seg)
+    return grid
+
+
 def find_stations_along_route(
     geometry: dict,
     corridor_miles: float | None = None,
@@ -157,9 +176,8 @@ def find_stations_along_route(
     ``LineString`` route, ordered by approximate mile marker along the route.
 
     Uses PostgreSQL's ``(latitude, longitude)`` index for bounding-box
-    pre-filtering, then local tangent-plane projection + Haversine distance
-    to compute accurate geodesic proximity and route position without loading
-    the full station table.
+    pre-filtering, then a 2D spatial grid index + tangent-plane projection and
+    Haversine distance for fast geodesic matching.
     """
     if corridor_miles is None:
         corridor_miles = float(getattr(settings, 'DEFAULT_CORRIDOR_MILES', 5.0))
@@ -223,6 +241,7 @@ def find_stations_along_route(
     )
 
     segments = _build_segments(valid_coords, corridor_miles)
+    segment_grid = _build_segment_grid(segments) if segments else {}
     single_point = valid_coords[0] if not segments else None
 
     matched: list[MatchedFuelStation] = []
@@ -240,8 +259,15 @@ def find_stations_along_route(
         else:
             best_dist = math.inf
             best_mile = 0.0
+            cell = (
+                math.floor(s_lat / GRID_CELL_DEGREES),
+                math.floor(s_lon / GRID_CELL_DEGREES),
+            )
+            nearby_segments = segment_grid.get(cell)
+            if not nearby_segments:
+                continue
 
-            for seg in segments:
+            for seg in nearby_segments:
                 if not (
                     seg.min_lat <= s_lat <= seg.max_lat
                     and seg.min_lon <= s_lon <= seg.max_lon

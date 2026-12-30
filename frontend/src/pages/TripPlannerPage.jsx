@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import RouteMap from '../components/RouteMap'
 import { planRoute } from '../services/routeService'
 
@@ -56,22 +57,40 @@ const PRESET_ROUTES = [
 ]
 
 export default function TripPlannerPage() {
-  const [start, setStart] = useState('')
-  const [finish, setFinish] = useState('')
-  const [corridorMiles, setCorridorMiles] = useState(5)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialStart = searchParams.get('start') || ''
+  const initialFinish = searchParams.get('finish') || ''
+  const initialCorridor = Number(searchParams.get('corridor_miles')) || 5
+
+  const [start, setStart] = useState(initialStart)
+  const [finish, setFinish] = useState(initialFinish)
+  const [corridorMiles, setCorridorMiles] = useState(
+    CORRIDOR_OPTIONS.includes(initialCorridor) ? initialCorridor : 5,
+  )
   const [selectedPresetId, setSelectedPresetId] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(
+    () => Boolean(initialStart.trim() && initialFinish.trim()),
+  )
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
   const [selectedStopKey, setSelectedStopKey] = useState(null)
+  const autoLoadedRef = useRef(false)
 
-  async function runPlan(startVal, finishVal, corridorVal) {
+  async function runPlan(startVal, finishVal, corridorVal, syncUrl = true) {
     const trimmedStart = startVal.trim()
     const trimmedFinish = finishVal.trim()
 
     if (!trimmedStart || !trimmedFinish) {
       setError('Please enter both a starting location and a destination.')
       return
+    }
+
+    if (syncUrl) {
+      setSearchParams({
+        start: trimmedStart,
+        finish: trimmedFinish,
+        corridor_miles: String(corridorVal),
+      })
     }
 
     setLoading(true)
@@ -91,6 +110,37 @@ export default function TripPlannerPage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (autoLoadedRef.current) return
+    const qStart = searchParams.get('start')?.trim() || ''
+    const qFinish = searchParams.get('finish')?.trim() || ''
+    const rawCorridor = Number(searchParams.get('corridor_miles')) || 5
+    const qCorridor = CORRIDOR_OPTIONS.includes(rawCorridor) ? rawCorridor : 5
+    if (!qStart || !qFinish) return
+
+    autoLoadedRef.current = true
+    let active = true
+
+    planRoute({
+      start: qStart,
+      finish: qFinish,
+      corridorMiles: qCorridor,
+    })
+      .then((response) => {
+        if (active) setResult(response)
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Unable to plan optimal fuel route.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [searchParams])
 
   function handleSubmit(event) {
     event.preventDefault()
@@ -320,13 +370,17 @@ export default function TripPlannerPage() {
 
           <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 p-4 shadow-2xs">
             <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-              Total Fuel Expenditure
+              Full Trip Fuel Cost
             </p>
             <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">
-              ${Number(fuelSummary.total_fuel_cost_usd).toFixed(2)}
+              $
+              {Number(
+                fuelSummary.total_trip_fuel_cost_usd ??
+                  fuelSummary.total_fuel_cost_usd,
+              ).toFixed(2)}
             </p>
             <p className="mt-0.5 text-xs text-emerald-700/80">
-              Optimal en-route purchase total
+              En-route spend: ${Number(fuelSummary.total_fuel_cost_usd).toFixed(2)}
             </p>
           </div>
         </section>

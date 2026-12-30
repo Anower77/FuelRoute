@@ -214,7 +214,7 @@ class OpenRouteServiceProviderTests(APITestCase):
 class RouteCalculationServiceAndEndpointTests(APITestCase):
     def setUp(self):
         cache.clear()
-        self.url = reverse('api:routing:calculate')
+        self.url = reverse('api:route-calculate')
 
     def _mock_urlopen_router(self, call_log: list[str]):
         def fake_urlopen(req, timeout=15):
@@ -398,3 +398,57 @@ class RouteCalculationServiceAndEndpointTests(APITestCase):
             )
             self.assertEqual(resp.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
             self.assertEqual(resp.json()['error']['code'], 'rate_limit_exceeded')
+
+    def test_new_mexico_locations_are_accepted_while_mexico_is_rejected(self):
+        def fake_nm_urlopen(req, timeout=15):
+            if '/pelias/v1/search' in req.full_url:
+                query = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)
+                text = query['text'][0]
+                if 'Santa Fe' in text:
+                    return _FakeResponse(_make_geocode_payload(-105.9378, 35.6870, text))
+                return _FakeResponse(_make_geocode_payload(-106.6504, 35.0844, text))
+            if '/v2/directions/driving-car/geojson' in req.full_url:
+                return _FakeResponse(_make_directions_payload(distance=100000.0, duration=3600.0))
+            raise AssertionError(f'Unexpected URL: {req.full_url}')
+
+        with patch('urllib.request.urlopen', side_effect=fake_nm_urlopen):
+            resp = self.client.post(
+                self.url,
+                data={
+                    'start': 'Santa Fe, New Mexico',
+                    'finish': 'Albuquerque, New Mexico',
+                },
+                format='json',
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertTrue(resp.json()['success'])
+
+        for non_us in ('Mexico City, Mexico', 'Mexico'):
+            resp_mx = self.client.post(
+                self.url,
+                data={'start': non_us, 'finish': 'Santa Fe, New Mexico'},
+                format='json',
+            )
+            self.assertEqual(resp_mx.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(resp_mx.json()['error']['code'], 'location_outside_us')
+
+    def test_dense_polyline_is_simplified_for_compact_responses(self):
+        dense_coords = [[-100.0 + i * 0.01, 36.0] for i in range(1000)]
+        provider = OpenRouteServiceProvider(api_key='test-key')
+        start = GeocodedLocation('Start', (-100.0, 36.0), 'Start', 'US')
+        finish = GeocodedLocation('Finish', (-90.01, 36.0), 'Finish', 'US')
+        normalized = provider.normalize_route_response(
+            {
+                'type': 'FeatureCollection',
+                'bbox': [-100.0, 36.0, -90.01, 36.0],
+                'features': [
+                    {
+                        'geometry': {'type': 'LineString', 'coordinates': dense_coords},
+                        'properties': {'summary': {'distance': 900000.0, 'duration': 32000.0}},
+                    }
+                ],
+            },
+            start=start,
+            finish=finish,
+        )
+        self.assertEqual(normalized.geometry['coordinates'], [[-100.0, 36.0], [-90.01, 36.0]])

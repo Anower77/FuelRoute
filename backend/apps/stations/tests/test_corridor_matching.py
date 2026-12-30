@@ -133,3 +133,17 @@ class CorridorMatchingTests(TestCase):
             60, 'THREE MILES OFF', Decimal('-95.500000'), Decimal('36.050000')
         )
         self.assertEqual(find_stations_along_route(geometry), [])
+
+    def test_spatial_grid_matches_dense_multi_thousand_segment_route_accurately(self):
+        # 5,000-point route spanning 5 degrees longitude (~280 miles)
+        coords = [[-100.0 + i * 0.001, 36.0] for i in range(5001)]
+        geometry = {'type': 'LineString', 'coordinates': coords}
+        s1 = self._create_station(
+            71, 'MIDPOINT STOP', Decimal('-97.500000'), Decimal('36.010000')
+        )
+        self._create_station(
+            72, 'OUTSIDE STOP', Decimal('-97.500000'), Decimal('36.200000')
+        )
+        matched = find_stations_along_route(geometry, corridor_miles=5.0)
+        self.assertEqual([s.id for s in matched], [s1.id])
+        self.assertLess(matched[0].distance_from_route_miles, 1.0)

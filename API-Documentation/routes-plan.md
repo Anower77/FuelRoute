@@ -55,6 +55,7 @@ curl -s -X POST https://api.fuelroute.15.206.76.196.sslip.io/api/v1/routes/plan/
   "success": true,
   "corridor_miles": 5.0,
   "nearby_stations_count": 9,
+  "map_url": "https://fuelroute.15.206.76.196.sslip.io/planner?start=New+York%2C+NY%2C+USA&finish=Chicago%2C+IL%2C+USA&corridor_miles=5.0",
   "route": {
     "start": { "address": "New York, NY, USA", "coordinates": [-74.006, 40.7128] },
     "finish": { "address": "Chicago, IL, USA", "coordinates": [-87.6298, 41.8781] },
@@ -74,6 +75,9 @@ curl -s -X POST https://api.fuelroute.15.206.76.196.sslip.io/api/v1/routes/plan/
     "total_fuel_consumed_gallons": 79.377,
     "total_fuel_purchased_gallons": 29.377,
     "total_fuel_cost_usd": 97.07,
+    "starting_fuel_consumed_gallons": 50.0,
+    "starting_fuel_price_per_gallon": 3.079,
+    "total_trip_fuel_cost_usd": 251.02,
     "stops_count": 3
   },
   "fuel_stops": [

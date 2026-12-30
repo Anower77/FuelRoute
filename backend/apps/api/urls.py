@@ -2,7 +2,7 @@
 URL routing for the FuelRoute REST API (v1).
 """
 
-from django.urls import include, path
+from django.urls import path
 
 from .views import RouteCalculateWithStationsView, RoutePlanView, health_check
 
@@ -20,5 +20,4 @@ urlpatterns = [
         RouteCalculateWithStationsView.as_view(),
         name='route-calculate',
     ),
-    path('routes/', include('apps.routing.urls')),
 ]

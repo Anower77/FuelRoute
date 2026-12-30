@@ -75,7 +75,7 @@ curl -s -X POST https://api.fuelroute.15.206.76.196.sslip.io/api/v1/routes/plan/
 ```
 
 ```bash
-# Backend tests (43 tests, HTTP mocked)
+# Backend tests (49 tests, HTTP mocked)
 cd backend && .venv/bin/python manage.py check && .venv/bin/python manage.py test -v 2
 
 # Frontend lint & build
@@ -94,7 +94,5 @@ cd frontend && npm run lint && npm run build
 | [docs/DFD.md](docs/DFD.md) | Level 0, 1 & 2 Data Flow Diagrams |
 | [docs/DATABASE.md](docs/DATABASE.md) | ER diagram, PostgreSQL indexes, and CSV pipeline |
 | [docs/INFRA.md](docs/INFRA.md) | Production network, Caddy TLS, and CI/CD pipeline |
-| [docs/speech.md](docs/speech.md) | Loom video speech script and assessment scoring guide |
-| [docs/assessment-demo.md](docs/assessment-demo.md) | 5-minute demo checklist |
 | [docs/data-quality-report.md](docs/data-quality-report.md) | OPIS CSV inspection statistics |
 | [docs/FuelRoute.postman_collection.json](docs/FuelRoute.postman_collection.json) | Postman collection |

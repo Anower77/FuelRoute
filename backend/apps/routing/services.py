@@ -34,7 +34,7 @@ def _normalize_address_text(address: str) -> str:
 
 
 _NON_US_SUFFIX_RE = re.compile(
-    r'(?:^|[,\s])(canada|mexico|united kingdom|uk|england|scotland|wales|'
+    r'(?:^|,)\s*(canada|mexico|united kingdom|uk|england|scotland|wales|'
     r'ireland|france|germany|spain|italy|australia|japan|china|india|brazil)\s*$',
     re.IGNORECASE,
 )

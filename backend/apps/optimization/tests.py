@@ -40,6 +40,9 @@ class FuelOptimizationTests(SimpleTestCase):
         self.assertEqual(plan.total_fuel_consumed_gallons, 35.0)
         self.assertEqual(plan.total_fuel_purchased_gallons, 0.0)
         self.assertEqual(plan.total_fuel_cost_usd, 0.0)
+        self.assertEqual(plan.starting_fuel_consumed_gallons, 35.0)
+        self.assertEqual(plan.starting_fuel_price_per_gallon, 3.10)
+        self.assertAlmostEqual(plan.total_trip_fuel_cost_usd, 108.50, places=2)
         self.assertEqual(plan.stops, [])
 
     def test_partial_refueling_fills_at_cheaper_early_station_before_expensive_station(self):
@@ -62,6 +65,7 @@ class FuelOptimizationTests(SimpleTestCase):
 
         self.assertAlmostEqual(plan.total_fuel_purchased_gallons, 28.9, places=3)
         self.assertAlmostEqual(plan.total_fuel_cost_usd, 93.82, places=2)
+        self.assertAlmostEqual(plan.total_trip_fuel_cost_usd, 243.82, places=2)
         self.assertAlmostEqual(plan.total_fuel_consumed_gallons, 78.9, places=3)
 
     def test_expensive_first_station_buys_only_enough_to_reach_cheaper_downstream_station(self):
@@ -132,3 +136,17 @@ class FuelOptimizationTests(SimpleTestCase):
             optimize_fuel_stops(total_distance_miles=100.0, stations=[], max_range_miles=0.0)
         with self.assertRaises(InvalidOptimizationInputError):
             optimize_fuel_stops(total_distance_miles=100.0, stations=[], fuel_efficiency_mpg=-5.0)
+
+    def test_stop_penalty_avoids_tiny_micro_purchase_stops(self):
+        # Station 1 at mile 495 ($3.50) and Station 2 at mile 500 ($3.40) to reach mile 700.
+        # Buying 0.5 gal at mile 495 just to reach mile 500 saves only $0.05 vs filling at
+        # Station 1 directly (or using Station 2 directly when reachable), so stop penalty
+        # avoids adding a frivolous extra micro-purchase stop.
+        stations = [
+            _candidate(1, 495.0, 3.50, lon=-95.0),
+            _candidate(2, 500.0, 3.40, lon=-94.9),
+        ]
+        plan = optimize_fuel_stops(total_distance_miles=700.0, stations=stations)
+        self.assertEqual(len(plan.stops), 1)
+        self.assertEqual(plan.stops[0].station_id, 2)
+        self.assertAlmostEqual(plan.stops[0].gallons_purchased, 20.0, places=3)

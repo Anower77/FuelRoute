@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from django.conf import settings
 
 from apps.optimization.constants import (
+    DEFAULT_STOP_PENALTY_USD,
     DEFAULT_VEHICLE_FUEL_EFFICIENCY_MPG,
     DEFAULT_VEHICLE_MAX_RANGE_MILES,
 )
@@ -106,6 +107,9 @@ class FuelOptimizationPlan:
     total_fuel_consumed_gallons: float
     total_fuel_purchased_gallons: float
     total_fuel_cost_usd: float
+    starting_fuel_consumed_gallons: float
+    starting_fuel_price_per_gallon: float | None
+    total_trip_fuel_cost_usd: float | None
     stops: list[FuelStopPlan]
     assumptions: dict
 
@@ -120,6 +124,9 @@ class FuelOptimizationPlan:
                 'total_fuel_consumed_gallons': self.total_fuel_consumed_gallons,
                 'total_fuel_purchased_gallons': self.total_fuel_purchased_gallons,
                 'total_fuel_cost_usd': self.total_fuel_cost_usd,
+                'starting_fuel_consumed_gallons': self.starting_fuel_consumed_gallons,
+                'starting_fuel_price_per_gallon': self.starting_fuel_price_per_gallon,
+                'total_trip_fuel_cost_usd': self.total_trip_fuel_cost_usd,
                 'stops_count': len(self.stops),
             },
             'fuel_stops': [stop.to_dict() for stop in self.stops],
@@ -173,10 +180,55 @@ def _deduplicate_colocated_stations(
     return ordered
 
 
+def _resolve_starting_fuel_price(
+    stations: list[StationCandidate],
+    max_range_miles: float,
+) -> float | None:
+    """
+    Pick the cheapest valid station near the trip origin to price fuel consumed
+    from the starting tank (for ``total_trip_fuel_cost_usd``).
+    """
+    valid = [
+        s
+        for s in stations
+        if math.isfinite(s.price_per_gallon)
+        and s.price_per_gallon > 0
+        and math.isfinite(s.mile_marker)
+        and s.mile_marker >= 0.0
+    ]
+    if not valid:
+        return None
+
+    near_start_radius = min(max_range_miles, 100.0)
+    near_start = [s for s in valid if s.mile_marker <= near_start_radius + FUEL_EPSILON]
+    if near_start:
+        return round(min(s.price_per_gallon for s in near_start), 4)
+
+    within_first_tank = [s for s in valid if s.mile_marker <= max_range_miles + FUEL_EPSILON]
+    if within_first_tank:
+        return round(min(s.price_per_gallon for s in within_first_tank), 4)
+
+    return round(min(s.price_per_gallon for s in valid), 4)
+
+
+def _compute_trip_cost_metrics(
+    total_consumed_gallons: float,
+    total_purchased_gallons: float,
+    en_route_cost_usd: float,
+    starting_price_per_gallon: float | None,
+) -> tuple[float, float | None]:
+    starting_consumed = round(max(0.0, total_consumed_gallons - total_purchased_gallons), 3)
+    if starting_price_per_gallon is None:
+        return starting_consumed, None
+    starting_cost = starting_consumed * starting_price_per_gallon
+    return starting_consumed, round(en_route_cost_usd + starting_cost, 2)
+
+
 def _build_assumptions(
     max_range_miles: float,
     fuel_efficiency_mpg: float,
     tank_capacity_gallons: float,
+    stop_penalty_usd: float,
 ) -> dict:
     return {
         'vehicle_max_range_miles': max_range_miles,
@@ -185,13 +237,17 @@ def _build_assumptions(
         'starting_fuel_state': 'full_tank',
         'refueling_strategy': 'optimal_partial_refueling',
         'ending_fuel_target_gallons': 0.0,
+        'stop_penalty_usd': stop_penalty_usd,
+        'station_coordinate_precision': 'city_centroid_and_sample_address',
         'notes': (
             'Vehicle starts with a full tank (500-mile / 50-gallon range). '
-            'Routes <= max range require 0 en-route stops ($0.00 en-route purchase). '
-            'For longer routes, partial refueling buys only the fuel needed to minimize '
-            'total en-route expenditure while ensuring 0-gallon reserve feasibility at '
-            'each leg and arrival. Station proximity is straight-line distance from '
-            'the route rather than road detour distance.'
+            'total_fuel_cost_usd covers en-route fuel purchases only (so trips <= max range '
+            'show $0.00 en-route purchase), while total_trip_fuel_cost_usd also prices '
+            'consumed starting-tank fuel at the cheapest station near the start. '
+            'A small per-stop optimization penalty discourages trivial micro-purchases. '
+            'Station coordinates are primarily city centroids rather than exact street/exit '
+            'addresses, so the 5-mile corridor and distance_from_route_miles are approximate '
+            'and a suggested station may sit farther from the highway than shown.'
         ),
     }
 
@@ -245,6 +301,7 @@ def optimize_fuel_stops(
     stations: list[StationCandidate],
     max_range_miles: float | None = None,
     fuel_efficiency_mpg: float | None = None,
+    stop_penalty_usd: float | None = None,
 ) -> FuelOptimizationPlan:
     """
     Find the minimum-cost sequence of reachable fuel stops along a route.
@@ -267,6 +324,17 @@ def optimize_fuel_stops(
     else:
         fuel_efficiency_mpg = float(fuel_efficiency_mpg)
 
+    if stop_penalty_usd is None:
+        stop_penalty_usd = float(
+            getattr(
+                settings,
+                'FUEL_OPTIMIZATION_STOP_PENALTY_USD',
+                DEFAULT_STOP_PENALTY_USD,
+            )
+        )
+    else:
+        stop_penalty_usd = float(stop_penalty_usd)
+
     total_distance_miles = float(total_distance_miles)
     if not math.isfinite(total_distance_miles) or total_distance_miles <= 0:
         raise InvalidOptimizationInputError('total_distance_miles must be greater than 0.')
@@ -274,17 +342,27 @@ def optimize_fuel_stops(
         raise InvalidOptimizationInputError('max_range_miles must be greater than 0.')
     if not math.isfinite(fuel_efficiency_mpg) or fuel_efficiency_mpg <= 0:
         raise InvalidOptimizationInputError('fuel_efficiency_mpg must be greater than 0.')
+    if not math.isfinite(stop_penalty_usd) or stop_penalty_usd < 0:
+        raise InvalidOptimizationInputError('stop_penalty_usd cannot be negative.')
 
     tank_capacity_gallons = round(max_range_miles / fuel_efficiency_mpg, 4)
     total_consumed_gallons = round(total_distance_miles / fuel_efficiency_mpg, 3)
+    starting_fuel_price = _resolve_starting_fuel_price(stations, max_range_miles)
     assumptions = _build_assumptions(
         max_range_miles=max_range_miles,
         fuel_efficiency_mpg=fuel_efficiency_mpg,
         tank_capacity_gallons=tank_capacity_gallons,
+        stop_penalty_usd=stop_penalty_usd,
     )
 
     # Short route within single-tank range: 0 unnecessary stops
     if total_distance_miles <= max_range_miles + FUEL_EPSILON:
+        starting_consumed, total_trip_cost = _compute_trip_cost_metrics(
+            total_consumed_gallons=total_consumed_gallons,
+            total_purchased_gallons=0.0,
+            en_route_cost_usd=0.0,
+            starting_price_per_gallon=starting_fuel_price,
+        )
         return FuelOptimizationPlan(
             total_distance_miles=round(total_distance_miles, 2),
             fuel_efficiency_mpg=fuel_efficiency_mpg,
@@ -293,6 +371,9 @@ def optimize_fuel_stops(
             total_fuel_consumed_gallons=total_consumed_gallons,
             total_fuel_purchased_gallons=0.0,
             total_fuel_cost_usd=0.0,
+            starting_fuel_consumed_gallons=starting_consumed,
+            starting_fuel_price_per_gallon=starting_fuel_price,
+            total_trip_fuel_cost_usd=total_trip_cost,
             stops=[],
             assumptions=assumptions,
         )
@@ -362,7 +443,8 @@ def optimize_fuel_stops(
         if dist_to_dest <= max_range_miles + FUEL_EPSILON:
             buy_miles = max(0.0, dist_to_dest - fuel)
             buy_gallons = buy_miles / fuel_efficiency_mpg
-            new_cost = cost + buy_gallons * price
+            penalty = stop_penalty_usd if buy_gallons > 1e-5 else 0.0
+            new_cost = cost + buy_gallons * price + penalty
             dest_state = (dest_idx, 0.0)
             if new_cost < best_cost.get(dest_state, math.inf) - 1e-9:
                 best_cost[dest_state] = new_cost
@@ -382,7 +464,8 @@ def optimize_fuel_stops(
             if fuel <= leg + FUEL_EPSILON:
                 buy_miles = max(0.0, leg - fuel)
                 buy_gallons = buy_miles / fuel_efficiency_mpg
-                new_cost = cost + buy_gallons * price
+                penalty = stop_penalty_usd if buy_gallons > 1e-5 else 0.0
+                new_cost = cost + buy_gallons * price + penalty
                 next_state = (j, 0.0)
                 if new_cost < best_cost.get(next_state, math.inf) - 1e-9:
                     best_cost[next_state] = new_cost
@@ -401,7 +484,7 @@ def optimize_fuel_stops(
             if fuel < max_range_miles - FUEL_EPSILON:
                 buy_miles = max_range_miles - fuel
                 buy_gallons = buy_miles / fuel_efficiency_mpg
-                new_cost = cost + buy_gallons * price
+                new_cost = cost + buy_gallons * price + stop_penalty_usd
                 arr_fuel = _quant(max_range_miles - leg)
                 next_state = (j, arr_fuel)
                 if new_cost < best_cost.get(next_state, math.inf) - 1e-9:
@@ -459,14 +542,26 @@ def optimize_fuel_stops(
             )
         )
 
+    total_purchased_rounded = round(total_purchased, 3)
+    total_cost_rounded = round(total_cost, 2)
+    starting_consumed, total_trip_cost = _compute_trip_cost_metrics(
+        total_consumed_gallons=total_consumed_gallons,
+        total_purchased_gallons=total_purchased_rounded,
+        en_route_cost_usd=total_cost_rounded,
+        starting_price_per_gallon=starting_fuel_price,
+    )
+
     return FuelOptimizationPlan(
         total_distance_miles=round(total_distance_miles, 2),
         fuel_efficiency_mpg=fuel_efficiency_mpg,
         max_range_miles=max_range_miles,
         tank_capacity_gallons=tank_capacity_gallons,
         total_fuel_consumed_gallons=total_consumed_gallons,
-        total_fuel_purchased_gallons=round(total_purchased, 3),
-        total_fuel_cost_usd=round(total_cost, 2),
+        total_fuel_purchased_gallons=total_purchased_rounded,
+        total_fuel_cost_usd=total_cost_rounded,
+        starting_fuel_consumed_gallons=starting_consumed,
+        starting_fuel_price_per_gallon=starting_fuel_price,
+        total_trip_fuel_cost_usd=total_trip_cost,
         stops=stops,
         assumptions=assumptions,
     )

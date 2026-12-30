@@ -68,7 +68,7 @@ flowchart TD
 | **Routing & Geocoding** | HeiGIT OpenRouteService + Pelias (`boundary.country=US`) | Free driving geometry + U.S.-restricted geocoding, strictly 1 directions call per uncached route |
 | **Shared Caching** | PostgreSQL `DatabaseCache` (`fuelroute_api_cache`) | Shared across all 3 Gunicorn workers and container restarts (`0` external calls on repeat trips) |
 | **Station Data Pipeline** | Offline CSV cleaning + GeoNames/Nominatim enrichment (`7,505 / 7,505` stations) | Zero external geocoding during live API requests; cleans 620 Canadian & 26 duplicate rows |
-| **Corridor Filtering** | 1 PostgreSQL BBox query + tangent-plane & Haversine projection | Sub-millisecond spatial filtering with zero per-station routing API calls |
+| **Corridor Filtering** | 1 PostgreSQL BBox query + 2D grid index + tangent-plane & Haversine projection | Sub-50ms spatial filtering across dense cross-country routes with zero per-station routing calls |
 | **Fuel Optimization** | Shortest-path Dijkstra over `(station_idx, remaining_fuel)` | Guarantees global minimum cost with partial refueling and reachability feasibility (`500` mi / `10` MPG) |
 
 ---
@@ -77,4 +77,4 @@ flowchart TD
 
 - **Latency & Call Budget:** `<= 3` external calls cold (`2` geocodes + `1` directions), `0` calls cached (`~1.1s–1.6s` live response).
 - **Security:** API keys and DB credentials stay strictly server-side in environment variables; U.S.-only guard rejects foreign inputs.
-- **Verification & Delivery:** `45` automated Django tests (mocked HTTP) + Vite production build + GitHub Actions CI/CD to Docker + Caddy HTTPS.
+- **Verification & Delivery:** `49` automated Django tests (mocked HTTP) + Vite production build + GitHub Actions CI/CD to Docker + Caddy HTTPS.

@@ -251,3 +251,10 @@ VEHICLE_MAX_RANGE_MILES = float(
 VEHICLE_FUEL_EFFICIENCY_MPG = float(
     os.environ.get('VEHICLE_FUEL_EFFICIENCY_MPG', '10.0')
 )
+FUEL_OPTIMIZATION_STOP_PENALTY_USD = float(
+    os.environ.get('FUEL_OPTIMIZATION_STOP_PENALTY_USD', '2.0')
+)
+FRONTEND_BASE_URL = os.environ.get(
+    'FRONTEND_BASE_URL',
+    'http://localhost:5173',
+).rstrip('/')

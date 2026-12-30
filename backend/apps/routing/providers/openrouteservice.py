@@ -328,6 +328,7 @@ class OpenRouteServiceProvider(BaseRoutingProvider):
 
         distance_meters = round(float(distance), 2)
         duration_seconds = round(float(duration), 2)
+        coordinates = _simplify_linestring_coords(geometry['coordinates'])
 
         return NormalizedRoute(
             start=start,
@@ -338,7 +339,70 @@ class OpenRouteServiceProvider(BaseRoutingProvider):
             duration_minutes=NormalizedRoute.seconds_to_minutes(duration_seconds),
             geometry={
                 'type': 'LineString',
-                'coordinates': geometry['coordinates'],
+                'coordinates': coordinates,
             },
             bbox=[float(v) for v in bbox],
         )
+
+
+def _simplify_linestring_coords(
+    coords: list,
+    tolerance_deg: float = 0.0008,
+    min_points_to_simplify: int = 200,
+) -> list:
+    """
+    Compress dense route polylines using iterative Ramer-Douglas-Peucker while
+    leaving short routes untouched. Reduces multi-thousand-point responses from
+    ~1+ MB down to tens of kilobytes without distorting corridor matching.
+    """
+    if len(coords) <= min_points_to_simplify:
+        return coords
+
+    pts = [(float(p[0]), float(p[1])) for p in coords if isinstance(p, (list, tuple)) and len(p) >= 2]
+    n = len(pts)
+    if n <= min_points_to_simplify:
+        return coords
+
+    tol_sq = tolerance_deg * tolerance_deg
+    keep = [False] * n
+    keep[0] = True
+    keep[n - 1] = True
+    stack = [(0, n - 1)]
+
+    while stack:
+        start_idx, end_idx = stack.pop()
+        if end_idx - start_idx <= 1:
+            continue
+
+        ax, ay = pts[start_idx]
+        bx, by = pts[end_idx]
+        dx = bx - ax
+        dy = by - ay
+        seg_len_sq = dx * dx + dy * dy
+
+        max_dist_sq = -1.0
+        farthest_idx = -1
+        for i in range(start_idx + 1, end_idx):
+            px, py = pts[i]
+            if seg_len_sq == 0.0:
+                dist_sq = (px - ax) ** 2 + (py - ay) ** 2
+            else:
+                t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg_len_sq))
+                proj_x = ax + t * dx
+                proj_y = ay + t * dy
+                dist_sq = (px - proj_x) ** 2 + (py - proj_y) ** 2
+
+            if dist_sq > max_dist_sq:
+                max_dist_sq = dist_sq
+                farthest_idx = i
+
+        if max_dist_sq > tol_sq and farthest_idx != -1:
+            keep[farthest_idx] = True
+            stack.append((start_idx, farthest_idx))
+            stack.append((farthest_idx, end_idx))
+
+    return [
+        [round(pts[i][0], 5), round(pts[i][1], 5)]
+        for i in range(n)
+        if keep[i]
+    ]

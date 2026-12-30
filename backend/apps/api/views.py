@@ -2,6 +2,8 @@
 API views for FuelRoute.
 """
 
+from urllib.parse import urlencode
+
 from django.conf import settings
 from django.db import DatabaseError, connection
 from rest_framework import serializers, status
@@ -16,6 +18,17 @@ from apps.api.services import (
 from apps.optimization.exceptions import OptimizationError
 from apps.routing.exceptions import RoutingError
 from apps.routing.serializers import RouteCalculateRequestSerializer
+
+
+def _build_map_url(start: str, finish: str, corridor_miles: float) -> str:
+    """Return an interactive frontend map URL pre-filled with this trip."""
+    base_url = getattr(settings, 'FRONTEND_BASE_URL', 'http://localhost:5173').rstrip('/')
+    query = urlencode({
+        'start': start,
+        'finish': finish,
+        'corridor_miles': corridor_miles,
+    })
+    return f'{base_url}/planner?{query}'
 
 
 @api_view(['GET'])
@@ -118,6 +131,11 @@ class RouteCalculateWithStationsView(APIView):
                 'success': True,
                 'corridor_miles': result.corridor_miles,
                 'station_count': len(result.stations),
+                'map_url': _build_map_url(
+                    start=serializer.validated_data['start'],
+                    finish=serializer.validated_data['finish'],
+                    corridor_miles=result.corridor_miles,
+                ),
                 'route': result.route_outcome.route.to_dict(),
                 'stations': [s.to_dict() for s in result.stations],
             },
@@ -176,6 +194,11 @@ class RoutePlanView(APIView):
                 'success': True,
                 'corridor_miles': result.corridor_miles,
                 'nearby_stations_count': result.nearby_stations_count,
+                'map_url': _build_map_url(
+                    start=serializer.validated_data['start'],
+                    finish=serializer.validated_data['finish'],
+                    corridor_miles=result.corridor_miles,
+                ),
                 'route': result.route_outcome.route.to_dict(),
                 'vehicle': plan_dict['vehicle'],
                 'fuel_summary': plan_dict['fuel_summary'],

@@ -166,6 +166,7 @@ class RouteWithStationsApiTests(APITestCase):
         self.assertEqual(body['corridor_miles'], 5.0)
         self.assertEqual(body['station_count'], 2)
         self.assertEqual(body['route']['distance_miles'], 96.0)
+        self.assertIn('/planner?', body['map_url'])
         self.assertEqual(len(body['stations']), 2)
         self.assertEqual(call_log, ['geocode', 'geocode', 'directions'])
 
@@ -254,6 +255,12 @@ class RoutePlanEndpointTests(APITestCase):
         self.assertEqual(body['fuel_summary']['stops_count'], 0)
         self.assertEqual(body['fuel_summary']['total_fuel_consumed_gallons'], 9.6)
         self.assertEqual(body['fuel_summary']['total_fuel_cost_usd'], 0.0)
+        self.assertIn('total_trip_fuel_cost_usd', body['fuel_summary'])
+        self.assertIn('/planner?', body['map_url'])
+        self.assertEqual(
+            body['assumptions']['station_coordinate_precision'],
+            'city_centroid_and_sample_address',
+        )
         self.assertEqual(body['fuel_stops'], [])
         self.assertIn('assumptions', body)
 
@@ -328,6 +335,10 @@ class RoutePlanEndpointTests(APITestCase):
             self.assertEqual(body['nearby_stations_count'], 2)
             self.assertGreaterEqual(body['fuel_summary']['stops_count'], 1)
             self.assertGreater(body['fuel_summary']['total_fuel_cost_usd'], 0.0)
+            self.assertGreater(
+                body['fuel_summary']['total_trip_fuel_cost_usd'],
+                body['fuel_summary']['total_fuel_cost_usd'],
+            )
             self.assertEqual(body['fuel_stops'][0]['station_id'], s1.id)
             self.assertIn('gallons_purchased', body['fuel_stops'][0])
             self.assertIn('cost_usd', body['fuel_stops'][0])
