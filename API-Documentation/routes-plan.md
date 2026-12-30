@@ -8,17 +8,24 @@ Calculates a U.S. driving route, finds nearby corridor stations, and computes th
 
 ```mermaid
 flowchart TD
-    Req["POST /api/v1/routes/plan/"] --> Val{"Valid US inputs?"}
-    Val -->|"No"| E400["400 Bad Request"]
-    Val -->|"Yes"| Route["RouteCalculationService (Pelias + ORS + Cache)"]
-    Route -->|"Upstream issue"| E5XX["429 / 502 / 503 / 504"]
-    Route -->|"Route ready"| GIS["find_stations_along_route (1 BBox SQL + Haversine)"]
-    GIS --> Check{"distance_miles within max_range?"}
-    Check -->|"Yes"| Zero["200 OK: 0 stops, $0.00 purchase cost"]
-    Check -->|"No"| Gap{"Corridor gap exceeds max_range?"}
-    Gap -->|"Yes"| E422["422 infeasible_fuel_route"]
-    Gap -->|"No"| DP["Dijkstra Partial-Refueling Solver"]
-    DP --> OK["200 OK: route, vehicle, fuel_summary, fuel_stops"]
+    classDef proc fill:#ecfdf5,stroke:#059669,color:#0f172a
+    classDef dec fill:#f8fafc,stroke:#64748b,color:#0f172a
+    classDef err fill:#fef2f2,stroke:#dc2626,color:#0f172a
+
+    Req["POST /api/v1/routes/plan/"]:::proc --> Val{"Valid US Inputs?"}:::dec
+    Val -->|"No"| E400["400 Bad Request"]:::err
+    Val -->|"Yes"| Route["RouteCalculationService (ORS + Cache)"]:::proc
+
+    Route -->|"Upstream Issue"| E5XX["429 / 502 / 503 / 504"]:::err
+    Route -->|"Route Ready"| GIS["Corridor Station Match (SQL + Haversine)"]:::proc
+
+    GIS --> Check{"Distance within Range?"}:::dec
+    Check -->|"Yes"| Zero["200 OK: 0 Stops ($0.00)"]:::proc
+    Check -->|"No"| Gap{"Gap Exceeds Range?"}:::dec
+
+    Gap -->|"Yes"| E422["422 infeasible_fuel_route"]:::err
+    Gap -->|"No"| DP["Dijkstra Partial-Refuel Solver"]:::proc
+    DP --> OK["200 OK: Stops & Fuel Cost"]:::proc
 ```
 
 ---

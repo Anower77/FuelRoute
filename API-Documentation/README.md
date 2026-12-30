@@ -6,26 +6,25 @@
 
 ---
 
-## API Overview & Error Flow
+## API Overview & Error Mapping
 
 ```mermaid
-flowchart LR
-    Client["Client"] -->|GET /health/| Health["200 OK / 503 Degraded"]
-    Client -->|POST /routes/calculate/| Calc["Route + Corridor Stations"]
-    Client -->|POST /routes/plan/| Plan["Route + Stops + Total Fuel Cost"]
+flowchart TD
+    classDef client fill:#f1f5f9,stroke:#475569,color:#0f172a
+    classDef ok fill:#ecfdf5,stroke:#059669,color:#0f172a
+    classDef err fill:#fef2f2,stroke:#dc2626,color:#0f172a
 
-    subgraph Validation["Error Status Mapping"]
-        direction TB
-        V1["Invalid / Non-US Input"] --> E400["400 Bad Request"]
-        V2["Corridor Gap exceeds Max Range"] --> E422["422 Unprocessable Entity"]
-        V3["ORS Rate Limit"] --> E429["429 Too Many Requests"]
-        V4["ORS Upstream Failure"] --> E502["502 Bad Gateway"]
-        V5["Missing ORS_API_KEY / DB Down"] --> E503["503 Service Unavailable"]
-        V6["ORS Request Timeout"] --> E504["504 Gateway Timeout"]
-    end
+    Client["Client Application"]:::client --> EP1["GET /health/"]:::ok
+    Client --> EP2["POST /routes/calculate/"]:::ok
+    Client --> EP3["POST /routes/plan/"]:::ok
 
-    Calc -.->|On Error| Validation
-    Plan -.->|On Error| Validation
+    EP1 -->|"DB Down"| E503["503 Service Unavailable"]:::err
+    EP2 -->|"Invalid / Non-US"| E400["400 Bad Request"]:::err
+    EP3 -->|"Invalid / Non-US"| E400
+    EP3 -->|"Gap Exceeds Range"| E422["422 Unprocessable Entity"]:::err
+    EP3 -->|"ORS Rate Limit"| E429["429 Too Many Requests"]:::err
+    EP3 -->|"ORS Upstream Error"| E502["502 Bad Gateway"]:::err
+    EP3 -->|"ORS Timeout"| E504["504 Gateway Timeout"]:::err
 ```
 
 ---

@@ -3,47 +3,43 @@
 ## 1. Production Server Topology (`15.206.76.196`)
 
 ```mermaid
-flowchart LR
-    User["Internet (HTTPS :443)"] --> Caddy["lunchbari-prod-caddy-1 (TLS Proxy)"]
+flowchart TD
+    classDef ext fill:#f1f5f9,stroke:#475569,color:#0f172a
+    classDef edge fill:#e0f2fe,stroke:#0284c7,color:#0f172a
+    classDef app fill:#ecfdf5,stroke:#059669,color:#0f172a
+    classDef db fill:#eff6ff,stroke:#2563eb,color:#0f172a
+    classDef peer fill:#f8fafc,stroke:#94a3b8,color:#334155
 
-    subgraph EC2["Ubuntu EC2 Host (/home/ubuntu/FuelRoute)"]
-        Caddy -->|"fuelroute.15.206.76.196.sslip.io"| FE["fuelroute-prod-frontend (172.18.0.1:8085 -> :80 Nginx)"]
-        Caddy -->|"api.fuelroute.15.206.76.196.sslip.io"| BE["fuelroute-prod-backend (172.18.0.1:8001 -> :8000 Gunicorn)"]
-        Caddy -.->|"Existing co-tenant (:8000)"| Other["lunchbari-prod-api-server-1"]
+    Internet["Internet Traffic (HTTPS 443)"]:::ext --> Caddy["lunchbari-prod-caddy-1 (TLS)"]:::edge
 
-        FE -->|"/api/* proxy"| BE
-        BE -->|"psycopg3 (:5432)"| PG[("fuelroute-prod-postgres (internal network)")]
-        Static["WhiteNoise Static Assets (/admin & DRF)"] --- BE
-    end
+    Caddy -->|"fuelroute.*.sslip.io"| FE["fuelroute-prod-frontend (:8085)"]:::app
+    Caddy -->|"api.fuelroute.*.sslip.io"| BE["fuelroute-prod-backend (:8001)"]:::app
+    Caddy -.->|"Co-tenant"| Peer["lunchbari-prod-api (:8000)"]:::peer
+
+    FE -->|"/api/* Proxy"| BE
+    BE -->|"psycopg 3"| PG[("fuelroute-prod-postgres (:5432)")]:::db
 ```
 
 ---
 
-## 2. CI/CD Deployment Pipeline (`.github/workflows/ci-cd.yml`)
+## 2. CI/CD Pipeline (`.github/workflows/ci-cd.yml`)
 
 ```mermaid
-flowchart LR
-    Trigger["Push / PR to main"] --> Test
+flowchart TD
+    classDef trig fill:#f1f5f9,stroke:#475569,color:#0f172a
+    classDef job fill:#ecfdf5,stroke:#059669,color:#0f172a
+    classDef img fill:#e0f2fe,stroke:#0284c7,color:#0f172a
+    classDef srv fill:#eff6ff,stroke:#2563eb,color:#0f172a
 
-    subgraph Test["1. Test Job"]
-        T1["Postgres 16 service"] --> T2["manage.py check + 43 tests"]
-        T2 --> T3["npm ci + oxlint + vite build"]
-    end
+    Push["Push / PR to main"]:::trig --> Test["1. Test Job (Django + Vite)"]:::job
+    Test -->|"main branch only"| Build["2. Build & Push (Docker Hub)"]:::img
 
-    Test -->|"main branch only"| Build
+    Build --> BEImg["anower77/fuelroute:backend"]:::img
+    Build --> FEImg["anower77/fuelroute:frontend"]:::img
 
-    subgraph Build["2. Build & Push (Docker Hub)"]
-        B1["Build backend (collectstatic)"] --> B3["Push anower77/fuelroute:backend + sha"]
-        B2["Build frontend (VITE_API_BASE_URL)"] --> B4["Push anower77/fuelroute:frontend + sha"]
-    end
-
-    Build --> Deploy
-
-    subgraph Deploy["3. Deploy Job (SSH)"]
-        D1["Sync repo & backend/.env domains"] --> D2["Update # BEGIN FUELROUTE block in Caddyfile"]
-        D2 --> D3["docker compose pull & up -d"]
-        D3 --> D4["manage.py migrate + Caddy reload + /health/ check"]
-    end
+    BEImg --> Deploy["3. SSH Deploy to EC2"]:::srv
+    FEImg --> Deploy
+    Deploy --> Verify["Migrate + Caddy Reload + /health/"]:::job
 ```
 
 ---
@@ -60,7 +56,7 @@ flowchart LR
 ## 4. GitHub Secrets, Variables & Environment Config
 
 ### GitHub Repository Settings
-| Kind | Name | Value / Purpose |
+| Kind | Name | Purpose |
 | --- | --- | --- |
 | Secret | `DOCKERHUB_USERNAME` | Docker Hub username |
 | Secret | `DOCKERHUB_TOKEN` | Docker Hub Read/Write token |

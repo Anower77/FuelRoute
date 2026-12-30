@@ -11,22 +11,23 @@ U.S. road-trip planning and minimum-cost fuel optimization built with **Django R
 ## System Overview
 
 ```mermaid
-flowchart LR
-    User["User Browser (React + Leaflet)"] -->|HTTPS| Caddy["Caddy TLS Proxy"]
-    Caddy -->|"/"| Nginx["Nginx SPA (:8085)"]
-    Caddy -->|"/api/* & /admin/*"| API["Django + Gunicorn (:8001)"]
+flowchart TD
+    classDef client fill:#f1f5f9,stroke:#475569,color:#0f172a
+    classDef edge fill:#e0f2fe,stroke:#0284c7,color:#0f172a
+    classDef app fill:#ecfdf5,stroke:#059669,color:#0f172a
+    classDef db fill:#eff6ff,stroke:#2563eb,color:#0f172a
+    classDef ext fill:#fffbeb,stroke:#d97706,color:#0f172a
 
-    subgraph Backend["Modular Monolith (apps/api)"]
-        Routing["apps.routing (ORS + Cache)"]
-        Stations["apps.stations (Corridor GIS)"]
-        Opt["apps.optimization (Dijkstra DP)"]
-    end
+    User["User Browser (React + Leaflet)"]:::client -->|"HTTPS"| Caddy["Caddy TLS Proxy"]:::edge
+    Caddy -->|"Web UI"| Nginx["Nginx SPA :8085"]:::edge
+    Caddy -->|"API & Admin"| API["Django + Gunicorn :8001"]:::app
 
-    API --> Routing
-    API --> Stations
-    API --> Opt
-    Routing -->|HTTPS| ORS["HeiGIT Pelias & OpenRouteService"]
-    Stations -->|SQL BBox| DB[("PostgreSQL 16 (7,505 Stations)")]
+    API --> Routing["apps.routing"]:::app
+    API --> Stations["apps.stations"]:::app
+    API --> Opt["apps.optimization"]:::app
+
+    Routing -->|"HTTPS"| ORS["HeiGIT Pelias & ORS"]:::ext
+    Stations -->|"SQL BBox"| DB[("PostgreSQL 16 (7,505 Stations)")]:::db
 ```
 
 ---
@@ -88,10 +89,10 @@ cd frontend && npm run lint && npm run build
 | Document | Focus |
 | --- | --- |
 | [API-Documentation/](API-Documentation/README.md) | Endpoint diagrams, schemas, and error codes |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Topology, app boundaries, and caching flows |
-| [DFD.md](DFD.md) | Level 0, 1 & 2 Data Flow Diagrams |
-| [DATABASE.md](DATABASE.md) | ER diagram, PostgreSQL indexes, and CSV pipeline |
-| [INFRA.md](INFRA.md) | Production network, Caddy TLS, and CI/CD pipeline |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System topology, app boundaries, and caching flows |
+| [docs/DFD.md](docs/DFD.md) | Level 0, 1 & 2 Data Flow Diagrams |
+| [docs/DATABASE.md](docs/DATABASE.md) | ER diagram, PostgreSQL indexes, and CSV pipeline |
+| [docs/INFRA.md](docs/INFRA.md) | Production network, Caddy TLS, and CI/CD pipeline |
 | [docs/assessment-demo.md](docs/assessment-demo.md) | 5-minute demo walkthrough |
 | [docs/data-quality-report.md](docs/data-quality-report.md) | OPIS CSV inspection statistics |
 | [docs/FuelRoute.postman_collection.json](docs/FuelRoute.postman_collection.json) | Postman collection |
