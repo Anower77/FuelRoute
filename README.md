@@ -89,10 +89,12 @@ cd frontend && npm run lint && npm run build
 | Document | Focus |
 | --- | --- |
 | [API-Documentation/](API-Documentation/README.md) | Endpoint diagrams, schemas, and error codes |
+| [docs/HLD.md](docs/HLD.md) | High-Level Design diagrams and design decisions |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System topology, app boundaries, and caching flows |
 | [docs/DFD.md](docs/DFD.md) | Level 0, 1 & 2 Data Flow Diagrams |
 | [docs/DATABASE.md](docs/DATABASE.md) | ER diagram, PostgreSQL indexes, and CSV pipeline |
 | [docs/INFRA.md](docs/INFRA.md) | Production network, Caddy TLS, and CI/CD pipeline |
-| [docs/assessment-demo.md](docs/assessment-demo.md) | 5-minute demo walkthrough |
+| [docs/speech.md](docs/speech.md) | Loom video speech script and assessment scoring guide |
+| [docs/assessment-demo.md](docs/assessment-demo.md) | 5-minute demo checklist |
 | [docs/data-quality-report.md](docs/data-quality-report.md) | OPIS CSV inspection statistics |
 | [docs/FuelRoute.postman_collection.json](docs/FuelRoute.postman_collection.json) | Postman collection |
