@@ -154,13 +154,20 @@ jobs:
               out = []
               allowed = f"localhost,127.0.0.1,backend,15.206.76.196,{frontend_domain},{backend_domain}"
               cors = f"https://{frontend_domain},http://{frontend_domain},http://localhost:5173"
+              csrf = f"https://{backend_domain},https://{frontend_domain}"
+              seen_csrf = False
               for line in lines:
                   if line.startswith("DJANGO_ALLOWED_HOSTS="):
                       out.append(f"DJANGO_ALLOWED_HOSTS={allowed}")
                   elif line.startswith("CORS_ALLOWED_ORIGINS="):
                       out.append(f"CORS_ALLOWED_ORIGINS={cors}")
+                  elif line.startswith("DJANGO_CSRF_TRUSTED_ORIGINS="):
+                      out.append(f"DJANGO_CSRF_TRUSTED_ORIGINS={csrf}")
+                      seen_csrf = True
                   else:
                       out.append(line)
+              if not seen_csrf:
+                  out.append(f"DJANGO_CSRF_TRUSTED_ORIGINS={csrf}")
               env_path.write_text("\n".join(out) + "\n")
 
           caddy_path = Path("/home/ubuntu/app/Caddyfile")
