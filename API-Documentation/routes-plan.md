@@ -1,29 +1,42 @@
 # `POST /api/v1/routes/plan/` (Primary Endpoint)
 
-Calculates a U.S. driving route, matches nearby geocoded fuel stations inside the route corridor, and computes the minimum-cost feasible sequence of refueling stops and total fuel expenditure.
+Calculates a U.S. driving route, finds nearby corridor stations, and computes the minimum-cost reachable refueling sequence and total fuel cost.
 
 ---
 
-## Request Body
+## Execution & Optimization Flow
 
-| Field | Type | Required | Constraints / Default |
+```mermaid
+flowchart TD
+    Req["POST /api/v1/routes/plan/"] --> Val{"Valid US inputs?"}
+    Val -->|"No"| E400["400 Bad Request"]
+    Val -->|"Yes"| Route["RouteCalculationService (Pelias + ORS + Cache)"]
+    Route -->|"Upstream issue"| E5XX["429 / 502 / 503 / 504"]
+    Route -->|"Route ready"| GIS["find_stations_along_route (1 BBox SQL + Haversine)"]
+    GIS --> Check{"distance_miles within max_range?"}
+    Check -->|"Yes"| Zero["200 OK: 0 stops, $0.00 purchase cost"]
+    Check -->|"No"| Gap{"Corridor gap exceeds max_range?"}
+    Gap -->|"Yes"| E422["422 infeasible_fuel_route"]
+    Gap -->|"No"| DP["Dijkstra Partial-Refueling Solver"]
+    DP --> OK["200 OK: route, vehicle, fuel_summary, fuel_stops"]
+```
+
+---
+
+## Request Schema
+
+| Field | Type | Required | Default / Bounds |
 | --- | --- | --- | --- |
-| `start` | `string` | Yes | Non-empty U.S. address/city (`max_length=255`) |
-| `finish` | `string` | Yes | Non-empty U.S. address/city, distinct from `start` |
-| `corridor_miles` | `number` | No | `0.1 <= value <= MAX_CORRIDOR_MILES` (`50.0`), default `5.0` |
-| `max_range_miles` | `number` | No | `50.0 <= value <= 2000.0`, default `500.0` |
-| `fuel_efficiency_mpg` | `number` | No | `1.0 <= value <= 150.0`, default `10.0` |
-
-### Example Request
+| `start` | `string` | Yes | U.S. address/city (`max_length=255`) |
+| `finish` | `string` | Yes | Distinct U.S. address/city |
+| `corridor_miles` | `number` | No | Default `5.0` (`0.1 <= value <= 50.0`) |
+| `max_range_miles` | `number` | No | Default `500.0` (`50.0 <= value <= 2000.0`) |
+| `fuel_efficiency_mpg` | `number` | No | Default `10.0` (`1.0 <= value <= 150.0`) |
 
 ```bash
 curl -s -X POST https://api.fuelroute.15.206.76.196.sslip.io/api/v1/routes/plan/ \
   -H "Content-Type: application/json" \
-  -d '{
-    "start": "New York, NY, USA",
-    "finish": "Chicago, IL, USA",
-    "corridor_miles": 5.0
-  }'
+  -d '{"start": "New York, NY, USA", "finish": "Chicago, IL, USA", "corridor_miles": 5.0}'
 ```
 
 ---
@@ -36,22 +49,13 @@ curl -s -X POST https://api.fuelroute.15.206.76.196.sslip.io/api/v1/routes/plan/
   "corridor_miles": 5.0,
   "nearby_stations_count": 9,
   "route": {
-    "start": {
-      "address": "New York, NY, USA",
-      "coordinates": [-74.006, 40.7128]
-    },
-    "finish": {
-      "address": "Chicago, IL, USA",
-      "coordinates": [-87.6298, 41.8781]
-    },
+    "start": { "address": "New York, NY, USA", "coordinates": [-74.006, 40.7128] },
+    "finish": { "address": "Chicago, IL, USA", "coordinates": [-87.6298, 41.8781] },
     "distance_meters": 1277446.8,
     "distance_miles": 793.77,
     "duration_seconds": 48958.8,
     "duration_minutes": 815.98,
-    "geometry": {
-      "type": "LineString",
-      "coordinates": [[-74.006, 40.7128], [-87.6298, 41.8781]]
-    },
+    "geometry": { "type": "LineString", "coordinates": [[-74.006, 40.7128], [-87.6298, 41.8781]] },
     "bbox": [-87.66, 40.71, -74.0, 41.88]
   },
   "vehicle": {
@@ -90,17 +94,7 @@ curl -s -X POST https://api.fuelroute.15.206.76.196.sslip.io/api/v1/routes/plan/
     "starting_fuel_state": "full_tank",
     "refueling_strategy": "optimal_partial_refueling",
     "ending_fuel_target_gallons": 0.0,
-    "notes": "Vehicle starts with a full tank (500-mile / 50-gallon range)..."
+    "notes": "..."
   }
 }
 ```
-
----
-
-## Response Behavior by Trip Length & Feasibility
-
-| Scenario | HTTP Status | Behavior |
-| --- | --- | --- |
-| Route `<= max_range_miles` (`<= 500` mi) | `200 OK` | `stops_count: 0`, `fuel_stops: []`, `total_fuel_cost_usd: 0.0`, `total_fuel_consumed_gallons = distance / mpg` |
-| Route `> max_range_miles` with reachable stations | `200 OK` | Optimal travel-ordered `fuel_stops` using partial refueling |
-| Route `> max_range_miles` with a gap `> 500` mi | `422 Unprocessable Entity` | `error.code: "infeasible_fuel_route"` explaining exact unreachable gap |

@@ -1,66 +1,89 @@
-# FuelRoute Database Design & Data Pipeline
+# FuelRoute Database Design & CSV Pipeline
 
-**Engine:** PostgreSQL 16 (`postgres:16-alpine`) via `psycopg` 3  
+**Engine:** PostgreSQL 16 (`postgres:16-alpine`, `psycopg` 3)  
 **Migration:** `backend/apps/stations/migrations/0001_initial.py`
 
-> **PostGIS Decision:** `postgres:16-alpine` and the runtime environment do not include PostGIS or GDAL/GEOS libraries. Coordinates are stored as indexed `DecimalField(9, 6)` columns, keeping the schema zero-dependency and easy to migrate to `PointField` if PostGIS is added later.
+> **PostGIS Decision:** `postgres:16-alpine` omits PostGIS/GDAL binaries, so coordinates use indexed `DecimalField(9, 6)` columns queried with a PostgreSQL bounding-box filter + Python Haversine math.
 
 ---
 
-## 1. Tables & Schema
+## 1. Entity-Relationship Diagram
 
-### 1.1 `stations_fuel_station` (`FuelStation`)
+```mermaid
+erDiagram
+    STATIONS_FUEL_STATION {
+        bigint id PK
+        int opis_id "Indexed (non-unique)"
+        varchar name
+        varchar address
+        varchar city "Indexed"
+        varchar state "Char(2), Indexed"
+        int rack_id "Indexed"
+        decimal retail_price "Decimal(12,8), positive"
+        decimal latitude "Decimal(9,6), Nullable"
+        decimal longitude "Decimal(9,6), Nullable"
+        varchar geocoding_status "pending|success|failed|skipped"
+        varchar geocoding_precision "none|address|city"
+        text geocoding_error
+        datetime geocoded_at
+        datetime created_at
+        datetime updated_at
+    }
 
-| Column | Type | Nullable | Indexed | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `BigAutoField` | No | PK | Auto-increment primary key |
-| `opis_id` | `PositiveIntegerField` | No | Yes | Original OPIS Truckstop ID (not unique; repeats across price feeds) |
-| `name` | `CharField(255)` | No | No | Normalized station name |
-| `address` | `CharField(255)` | No | No | Highway exit or street descriptor |
-| `city` | `CharField(100)` | No | Yes | Normalized city name |
-| `state` | `CharField(2)` | No | Yes | Uppercase 2-letter U.S. state / DC code |
-| `rack_id` | `PositiveIntegerField` | No | Yes | Wholesale rack identifier |
-| `retail_price` | `DecimalField(12, 8)` | No | No | Preserves all 8 fractional OPIS digits |
-| `latitude` | `DecimalField(9, 6)` | Yes | Composite | WGS84 latitude (`[-90, 90]`) |
-| `longitude` | `DecimalField(9, 6)` | Yes | Composite | WGS84 longitude (`[-180, 180]`) |
-| `geocoding_status` | `CharField(16)` | No | Yes | `pending`, `success`, `failed`, or `skipped` |
-| `geocoding_precision` | `CharField(16)` | No | No | `''`, `address`, or `city` |
-| `geocoding_error` | `TextField` | No | No | Error detail for failed geocoding attempts |
-| `geocoded_at` | `DateTimeField` | Yes | No | Timestamp of coordinate resolution |
-| `created_at` | `DateTimeField` | No | No | Creation timestamp |
-| `updated_at` | `DateTimeField` | No | No | Update timestamp |
+    STATIONS_GEOCODING_CACHE {
+        bigint id PK
+        varchar address_key UK "SHA-256(address|city|state|US)"
+        varchar address
+        varchar city "Indexed with state"
+        varchar state "Char(2)"
+        varchar provider "Default: nominatim"
+        varchar status "pending|success|failed|skipped"
+        varchar precision "none|address|city"
+        decimal latitude "Decimal(9,6), Nullable"
+        decimal longitude "Decimal(9,6), Nullable"
+        varchar query_used
+        int attempt_count
+        text last_error
+        datetime last_attempted_at
+    }
 
-**Indexes:**
-- `idx_station_state_price`: `(state, retail_price)`
-- `idx_station_city_state`: `(city, state)`
-- `idx_station_coords`: `(latitude, longitude)` — used by `find_stations_along_route` for bounding-box pre-filtering (`1` query per route request)
-- `idx_station_opis_state`: `(opis_id, state)`
-
-**Constraints:**
-- `uniq_fuel_station_record`: `UniqueConstraint` on `(opis_id, name, address, city, state, rack_id, retail_price)` for idempotent re-imports without collapsing distinct prices or names sharing an `opis_id`.
-- `chk_fuel_station_positive_price`: `CheckConstraint` ensuring `retail_price > 0`.
-
-### 1.2 `stations_geocoding_cache` (`GeocodingCache`)
-
-| Column | Type | Nullable | Indexed | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `BigAutoField` | No | PK | Primary key |
-| `address_key` | `CharField(64)` | No | Unique | SHA-256 of normalized `address\|city\|state\|US` |
-| `address`, `city`, `state` | `CharField` | No | Composite | `idx_geocache_state_city` on `(state, city)` |
-| `provider` | `CharField(50)` | No | No | Default `nominatim` |
-| `status` | `CharField(16)` | No | Yes | `pending`, `success`, `failed`, `skipped` |
-| `precision` | `CharField(16)` | No | No | `''`, `address`, or `city` |
-| `latitude`, `longitude` | `DecimalField(9, 6)` | Yes | No | Cached coordinates |
-| `query_used` | `CharField(512)` | No | No | Provider query string |
-| `attempt_count` | `PositiveIntegerField` | No | No | Retry counter |
-| `last_error`, `last_attempted_at` | `TextField` / `DateTimeField` | Yes | No | Diagnostics for `--retry-failed` |
+    STATIONS_GEOCODING_CACHE ||..o{ STATIONS_FUEL_STATION : "pre-fills coords via address_key"
+```
 
 ---
 
-## 2. OPIS CSV Quality & Import Summary
+## 2. Indexes & Constraints (`stations_fuel_station`)
 
-From [docs/data-quality-report.md](docs/data-quality-report.md) (`data/fuel-prices-for-be-assessment.csv`):
-- **Total CSV rows:** `8,151` (`6,738` unique `OPIS Truckstop ID`s, `57` state/province codes)
-- **Imported U.S. records:** `7,505` across `48` contiguous U.S. states (`batch_size=1000`, idempotent re-run creates `0` duplicates)
-- **Rejected/excluded records (`646`):** `620` Canadian province rows (`non_us_location`) + `26` exact duplicates (`exact_duplicate`)
-- **Price statistics:** Min `2.68733333`, Max `6.399`, Avg `3.49897393` USD/gal
+| Name | Type | Definition | Purpose |
+| --- | --- | --- | --- |
+| `uniq_fuel_station_record` | UniqueConstraint | `(opis_id, name, address, city, state, rack_id, retail_price)` | Idempotent CSV re-imports while keeping distinct feeds per `opis_id` |
+| `chk_fuel_station_positive_price` | CheckConstraint | `retail_price > 0` | Enforces valid fuel pricing |
+| `idx_station_coords` | B-Tree Index | `(latitude, longitude)` | Fast single-query route bounding-box pre-filter |
+| `idx_station_state_price` | B-Tree Index | `(state, retail_price)` | State price lookups |
+| `idx_station_city_state` | B-Tree Index | `(city, state)` | City/state lookups |
+| `idx_station_opis_state` | B-Tree Index | `(opis_id, state)` | Station feed lookups |
+
+---
+
+## 3. CSV Cleaning & Geocoding Pipeline
+
+```mermaid
+flowchart TD
+    CSV["data/fuel-prices-for-be-assessment.csv (8,151 rows, 6,738 unique OPIS IDs)"] --> Clean["clean_station_csv()"]
+    Clean -->|"Rejected: 620"| NonUS["Canadian provinces (non_us_location)"]
+    Clean -->|"Rejected: 26"| Dup["Exact duplicates (exact_duplicate)"]
+    Clean -->|"Accepted: 7,505 (48 US states)"| Import["import_fuel_stations (batch_size=1000)"]
+
+    Import --> CacheLookup{"address_key in GeocodingCache?"}
+    CacheLookup -->|"Hit"| Prefill["Save coordinates immediately"]
+    CacheLookup -->|"Miss"| Pending["Insert with status = pending"]
+
+    Pending --> Offline["manage.py geocode_fuel_stations (min 1.1s/req)"]
+    Offline -->|"1st try"| Full["Nominatim structured/full address"]
+    Full -->|"Miss"| Fallback["City + State centroid fallback"]
+    Full -->|"Hit"| CacheSave["Update GeocodingCache + FuelStation"]
+    Fallback --> CacheSave
+```
+
+### OPIS Price Statistics
+- **Min:** `2.68733333` USD/gal | **Max:** `6.399` USD/gal | **Mean:** `3.49897393` USD/gal ([full report](docs/data-quality-report.md)).

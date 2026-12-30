@@ -1,54 +1,76 @@
 # FuelRoute Infrastructure, Docker & CI/CD
 
-## 1. Environments & Containers
+## 1. Production Server Topology (`15.206.76.196`)
 
-### Local Development (`docker-compose.yml`)
-- **`db`**: `postgres:16-alpine` on port `5432` (`fuelroute_postgres_data` volume)
-- **`backend`** (`--profile app`): `backend/Dockerfile` (`python:3.12-slim` + Django `runserver`) on port `8000`
-- **`frontend`** (`--profile app`): `frontend/Dockerfile` (`node:24-alpine` + Vite dev server) on port `5173`
+```mermaid
+flowchart LR
+    User["Internet (HTTPS :443)"] --> Caddy["lunchbari-prod-caddy-1 (TLS Proxy)"]
 
-### Production (`docker-compose.prod.yml`, project `fuelroute-prod`)
-- **`db`**: `postgres:16-alpine` (`fuelroute_prod_pgdata` volume, internal network port `5432` only)
-- **`backend`**: `anower77/fuelroute:backend` (`backend/Dockerfile.prod` — `collectstatic --noinput` at build time, `migrate --noinput && gunicorn config.wsgi:application --workers 3` at startup, WhiteNoise static serving, host port `8001` → `8000`, mounts `./data:/data:ro`)
-- **`frontend`**: `anower77/fuelroute:frontend` (`frontend/Dockerfile.prod` + `frontend/nginx.conf` — multi-stage Vite build served by `nginx:1.27-alpine`, host port `8085` → `80`, proxying `/api/` → `http://backend:8000`)
+    subgraph EC2["Ubuntu EC2 Host (/home/ubuntu/FuelRoute)"]
+        Caddy -->|"fuelroute.15.206.76.196.sslip.io"| FE["fuelroute-prod-frontend (172.18.0.1:8085 -> :80 Nginx)"]
+        Caddy -->|"api.fuelroute.15.206.76.196.sslip.io"| BE["fuelroute-prod-backend (172.18.0.1:8001 -> :8000 Gunicorn)"]
+        Caddy -.->|"Existing co-tenant (:8000)"| Other["lunchbari-prod-api-server-1"]
 
----
-
-## 2. Reverse Proxy & Live Domains (`15.206.76.196`)
-
-The production EC2 host runs `lunchbari-prod-caddy-1` (`caddy:2-alpine`) on ports `80` and `443`.  
-FuelRoute appends a managed `# BEGIN FUELROUTE` … `# END FUELROUTE` block to `/home/ubuntu/app/Caddyfile`:
-
-- **`https://fuelroute.15.206.76.196.sslip.io`** → `172.18.0.1:8085` (Nginx SPA)
-- **`https://api.fuelroute.15.206.76.196.sslip.io`** → `172.18.0.1:8001` (Django + Gunicorn + Admin static files)
-
-Ports `8001` and `8085` avoid conflicting with the existing `lunchbari` service on port `8000`.
+        FE -->|"/api/* proxy"| BE
+        BE -->|"psycopg3 (:5432)"| PG[("fuelroute-prod-postgres (internal network)")]
+        Static["WhiteNoise Static Assets (/admin & DRF)"] --- BE
+    end
+```
 
 ---
 
-## 3. CI/CD Pipeline (`.github/workflows/ci-cd.yml`)
+## 2. CI/CD Deployment Pipeline (`.github/workflows/ci-cd.yml`)
 
-Triggered on `push` / `pull_request` to `main` and `workflow_dispatch`:
-1. **`test`**: Starts PostgreSQL 16, runs `manage.py check` + all 43 Django tests, then runs `npm ci`, `npm run lint` (`oxlint`), and `npm run build`.
-2. **`build-and-push`** (`main` only): Builds and pushes `anower77/fuelroute:backend`, `anower77/fuelroute:frontend`, and commit-SHA tags to Docker Hub (`VITE_API_BASE_URL=https://${BACKEND_DOMAIN}/api/v1`).
-3. **`deploy`** (`main` only): SSHes into `/home/ubuntu/FuelRoute`, updates `main`, refreshes `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, and `DJANGO_CSRF_TRUSTED_ORIGINS` in `backend/.env`, updates the `# BEGIN FUELROUTE` Caddy block, pulls & restarts `docker-compose.prod.yml`, runs `migrate --noinput`, reloads Caddy, and verifies `/api/v1/health/`.
+```mermaid
+flowchart LR
+    Trigger["Push / PR to main"] --> Test
 
-### Required GitHub Secrets & Variables
+    subgraph Test["1. Test Job"]
+        T1["Postgres 16 service"] --> T2["manage.py check + 43 tests"]
+        T2 --> T3["npm ci + oxlint + vite build"]
+    end
 
-| Kind | Name | Purpose |
+    Test -->|"main branch only"| Build
+
+    subgraph Build["2. Build & Push (Docker Hub)"]
+        B1["Build backend (collectstatic)"] --> B3["Push anower77/fuelroute:backend + sha"]
+        B2["Build frontend (VITE_API_BASE_URL)"] --> B4["Push anower77/fuelroute:frontend + sha"]
+    end
+
+    Build --> Deploy
+
+    subgraph Deploy["3. Deploy Job (SSH)"]
+        D1["Sync repo & backend/.env domains"] --> D2["Update # BEGIN FUELROUTE block in Caddyfile"]
+        D2 --> D3["docker compose pull & up -d"]
+        D3 --> D4["manage.py migrate + Caddy reload + /health/ check"]
+    end
+```
+
+---
+
+## 3. Container Stacks
+
+| Stack | Compose File | Services & Ports |
 | --- | --- | --- |
-| Secret | `DOCKERHUB_USERNAME` | Docker Hub username (`anower77`) |
-| Secret | `DOCKERHUB_TOKEN` | Docker Hub Read/Write access token |
-| Secret | `SERVER_HOST` | Server IP (`15.206.76.196`) |
-| Secret | `SERVER_USER` | SSH username (`ubuntu`) |
-| Secret | `SERVER_SSH_KEY` | Private `.pem` SSH key (never committed to Git) |
-| Variable | `FRONTEND_DOMAIN` | Public frontend domain (`fuelroute.15.206.76.196.sslip.io`) |
-| Variable | `BACKEND_DOMAIN` | Public backend API/Admin domain (`api.fuelroute.15.206.76.196.sslip.io`) |
+| **Local Dev** | `docker-compose.yml` | `db` (`5432`), `backend` (`8000`, `--profile app`), `frontend` (`5173`, `--profile app`) |
+| **Production** | `docker-compose.prod.yml` (`fuelroute-prod`) | `db` (`5432` internal), `backend` (`8001->8000`, mounts `./data:/data:ro`), `frontend` (`8085->80`) |
 
 ---
 
-## 4. Environment Variables Summary
+## 4. GitHub Secrets, Variables & Environment Config
 
-- **Required in production (`backend/.env`):** `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `CORS_ALLOWED_ORIGINS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `ORS_API_KEY`.
-- **Optional tuning:** `ORS_BASE_URL` (`https://api.heigit.org/openrouteservice`), `ORS_GEOCODE_URL` (`https://api.heigit.org/pelias/v1/search`), `ORS_PROFILE`, `ORS_TIMEOUT_SECONDS`, `ROUTING_GEOCODE_CACHE_TTL`, `ROUTING_ROUTE_CACHE_TTL`, `DEFAULT_CORRIDOR_MILES` (`5.0`), `MAX_CORRIDOR_MILES` (`50.0`), `VEHICLE_MAX_RANGE_MILES` (`500.0`), `VEHICLE_FUEL_EFFICIENCY_MPG` (`10.0`).
-- **Frontend (`frontend/.env`):** `VITE_API_BASE_URL` (public URL only; never store secrets in `VITE_*`).
+### GitHub Repository Settings
+| Kind | Name | Value / Purpose |
+| --- | --- | --- |
+| Secret | `DOCKERHUB_USERNAME` | Docker Hub username |
+| Secret | `DOCKERHUB_TOKEN` | Docker Hub Read/Write token |
+| Secret | `SERVER_HOST` | `15.206.76.196` |
+| Secret | `SERVER_USER` | `ubuntu` |
+| Secret | `SERVER_SSH_KEY` | Private SSH `.pem` key (never commit to Git) |
+| Variable | `FRONTEND_DOMAIN` | `fuelroute.15.206.76.196.sslip.io` |
+| Variable | `BACKEND_DOMAIN` | `api.fuelroute.15.206.76.196.sslip.io` |
+
+### Server Environment Variables
+- **Required (`backend/.env`):** `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `CORS_ALLOWED_ORIGINS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `ORS_API_KEY`.
+- **Optional Tuning (`backend/.env`):** `ORS_BASE_URL`, `ORS_GEOCODE_URL`, `ORS_PROFILE`, `ORS_TIMEOUT_SECONDS`, `ROUTING_GEOCODE_CACHE_TTL`, `ROUTING_ROUTE_CACHE_TTL`, `DEFAULT_CORRIDOR_MILES` (`5.0`), `MAX_CORRIDOR_MILES` (`50.0`), `VEHICLE_MAX_RANGE_MILES` (`500.0`), `VEHICLE_FUEL_EFFICIENCY_MPG` (`10.0`).
+- **Frontend Build (`frontend/.env`):** `VITE_API_BASE_URL` (public API URL only).
