@@ -1,11 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="8" fill="#0f172a" />
+  <defs>
+    <linearGradient id="fuelrouteBg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9" fill="url(#fuelrouteBg)" />
   <path
-    d="M8 22c0-5 3.5-8 8-12 4.5 4 8 7 8 12a8 8 0 1 1-16 0Z"
-    fill="#10b981"
-    fill-opacity="0.2"
-    stroke="#10b981"
-    stroke-width="2"
+    d="M16 7.5c3.8 4.2 6.2 7.2 6.2 10.6a6.2 6.2 0 1 1-12.4 0c0-3.4 2.4-6.4 6.2-10.6Z"
+    fill="#ffffff"
+    fill-opacity="0.22"
+    stroke="#ffffff"
+    stroke-width="1.8"
+    stroke-linejoin="round"
   />
-  <circle cx="16" cy="20" r="2.5" fill="#10b981" />
+  <circle cx="16" cy="18.2" r="2.3" fill="#ffffff" />
 </svg>
