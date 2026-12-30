@@ -6,12 +6,50 @@ const CORRIDOR_OPTIONS = [5, 10, 25]
 
 const PRESET_ROUTES = [
   {
-    label: 'NYC to Chicago (Multi-Stop)',
+    id: 'nyc-chi',
+    label: 'New York, NY -> Chicago, IL (~794 mi, Multi-Stop)',
     start: 'New York, NY, USA',
     finish: 'Chicago, IL, USA',
   },
   {
-    label: 'Big Cabin, OK to Fort Smith, AR',
+    id: 'chi-hou',
+    label: 'Chicago, IL -> Houston, TX (~1,082 mi, Long Haul)',
+    start: 'Chicago, IL, USA',
+    finish: 'Houston, TX, USA',
+  },
+  {
+    id: 'bos-clt',
+    label: 'Boston, MA -> Charlotte, NC (~840 mi, East Coast)',
+    start: 'Boston, MA, USA',
+    finish: 'Charlotte, NC, USA',
+  },
+  {
+    id: 'mia-atl',
+    label: 'Miami, FL -> Atlanta, GA (~667 mi, Southeast)',
+    start: 'Miami, FL, USA',
+    finish: 'Atlanta, GA, USA',
+  },
+  {
+    id: 'dfw-den',
+    label: 'Dallas, TX -> Denver, CO (~798 mi, Plains & Rockies)',
+    start: 'Dallas, TX, USA',
+    finish: 'Denver, CO, USA',
+  },
+  {
+    id: 'phx-aus',
+    label: 'Phoenix, AZ -> Austin, TX (~1,011 mi, Southwest)',
+    start: 'Phoenix, AZ, USA',
+    finish: 'Austin, TX, USA',
+  },
+  {
+    id: 'lax-slc',
+    label: 'Los Angeles, CA -> Salt Lake City, UT (~693 mi, West)',
+    start: 'Los Angeles, CA, USA',
+    finish: 'Salt Lake City, UT, USA',
+  },
+  {
+    id: 'ok-ar',
+    label: 'Big Cabin, OK -> Fort Smith, AR (~129 mi, Single-Tank)',
     start: 'Big Cabin, OK',
     finish: 'Fort Smith, AR',
   },
@@ -21,6 +59,7 @@ export default function TripPlannerPage() {
   const [start, setStart] = useState('')
   const [finish, setFinish] = useState('')
   const [corridorMiles, setCorridorMiles] = useState(5)
+  const [selectedPresetId, setSelectedPresetId] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
@@ -59,11 +98,16 @@ export default function TripPlannerPage() {
   }
 
   function handleSwapLocations() {
+    setSelectedPresetId('')
     setStart(finish)
     setFinish(start)
   }
 
-  function handlePreset(preset) {
+  function handlePresetChange(event) {
+    const presetId = event.target.value
+    setSelectedPresetId(presetId)
+    const preset = PRESET_ROUTES.find((item) => item.id === presetId)
+    if (!preset) return
     setStart(preset.start)
     setFinish(preset.finish)
     runPlan(preset.start, preset.finish, corridorMiles)
@@ -113,7 +157,10 @@ export default function TripPlannerPage() {
               id="start-location"
               type="text"
               value={start}
-              onChange={(e) => setStart(e.target.value)}
+              onChange={(e) => {
+                setSelectedPresetId('')
+                setStart(e.target.value)
+              }}
               placeholder="e.g., New York, NY, USA"
               disabled={loading}
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none disabled:bg-slate-50 disabled:opacity-60"
@@ -144,7 +191,10 @@ export default function TripPlannerPage() {
               id="finish-location"
               type="text"
               value={finish}
-              onChange={(e) => setFinish(e.target.value)}
+              onChange={(e) => {
+                setSelectedPresetId('')
+                setFinish(e.target.value)
+              }}
               placeholder="e.g., Chicago, IL, USA"
               disabled={loading}
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none disabled:bg-slate-50 disabled:opacity-60"
@@ -184,21 +234,29 @@ export default function TripPlannerPage() {
           </div>
         </form>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3.5">
-          <span className="text-xs font-medium text-slate-500">
-            Sample routes:
-          </span>
-          {PRESET_ROUTES.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
+        <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <label
+            htmlFor="sample-route-select"
+            className="text-xs font-semibold uppercase tracking-wider text-slate-500"
+          >
+            Sample Routes ({PRESET_ROUTES.length})
+          </label>
+          <div className="flex flex-1 items-center gap-2 sm:max-w-xl">
+            <select
+              id="sample-route-select"
+              value={selectedPresetId}
+              onChange={handlePresetChange}
               disabled={loading}
-              onClick={() => handlePreset(preset)}
-              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-60"
+              className="w-full rounded-xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2 text-xs font-medium text-slate-800 transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:outline-none disabled:opacity-60 sm:text-sm"
             >
-              {preset.label}
-            </button>
-          ))}
+              <option value="">Choose a verified U.S. sample route...</option>
+              {PRESET_ROUTES.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {error && (
