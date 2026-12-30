@@ -89,7 +89,7 @@ cd frontend && npm run lint && npm run build
 | --- | --- |
 | [API-Documentation/](API-Documentation/README.md) | Endpoint diagrams, schemas, and error codes |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Topology, app boundaries, and caching flows |
-| [DLD.md](DLD.md) | Sequence diagrams, corridor projection, and DP solver |
+| [DFD.md](DFD.md) | Level 0, 1 & 2 Data Flow Diagrams |
 | [DATABASE.md](DATABASE.md) | ER diagram, PostgreSQL indexes, and CSV pipeline |
 | [INFRA.md](INFRA.md) | Production network, Caddy TLS, and CI/CD pipeline |
 | [docs/assessment-demo.md](docs/assessment-demo.md) | 5-minute demo walkthrough |
