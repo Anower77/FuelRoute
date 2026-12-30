@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+env:
+  FRONTEND_DOMAIN: ${{ vars.FRONTEND_DOMAIN || 'fuelroute.15.206.76.196.sslip.io' }}
+  BACKEND_DOMAIN: ${{ vars.BACKEND_DOMAIN || 'api.fuelroute.15.206.76.196.sslip.io' }}
+
 jobs:
   test:
     name: Backend Tests & Frontend Build
@@ -106,7 +110,7 @@ jobs:
           file: ./frontend/Dockerfile.prod
           push: true
           build-args: |
-            VITE_API_BASE_URL=/api/v1
+            VITE_API_BASE_URL=https://${{ env.BACKEND_DOMAIN }}/api/v1
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/fuelroute:frontend
             ${{ secrets.DOCKERHUB_USERNAME }}/fuelroute:frontend-${{ github.sha }}
@@ -119,31 +123,83 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Configure SSH and deploy via Docker Compose
+      - name: Configure SSH and deploy via Docker Compose + Caddy
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SERVER_SSH_KEY }}
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
+          FRONTEND_DOMAIN: ${{ env.FRONTEND_DOMAIN }}
+          BACKEND_DOMAIN: ${{ env.BACKEND_DOMAIN }}
         run: |
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${SERVER_USER}@${SERVER_HOST}" "
-            set -e
-            cd /home/ubuntu/FuelRoute
-            git fetch origin main
-            git reset --hard origin/main
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            docker exec fuelroute-prod-backend python manage.py migrate --noinput
-            docker image prune -f
-            for i in \$(seq 1 15); do
-              if curl -fsS http://127.0.0.1:8085/api/v1/health/ | grep -q '\"status\":\"ok\"'; then
-                echo 'Deployment health check passed.'
-                exit 0
-              fi
-              sleep 2
-            done
-            echo 'Deployment health check failed.'
-            exit 1
-          "
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${SERVER_USER}@${SERVER_HOST}" \
+            FRONTEND_DOMAIN="$FRONTEND_DOMAIN" BACKEND_DOMAIN="$BACKEND_DOMAIN" 'bash -s' << 'REMOTE'
+          set -euo pipefail
+          cd /home/ubuntu/FuelRoute
+          git fetch origin main
+          git reset --hard origin/main
+
+          python3 - << 'PY'
+          import os
+          from pathlib import Path
+
+          frontend_domain = os.environ["FRONTEND_DOMAIN"].strip()
+          backend_domain = os.environ["BACKEND_DOMAIN"].strip()
+
+          env_path = Path("/home/ubuntu/FuelRoute/backend/.env")
+          if env_path.exists():
+              lines = env_path.read_text().splitlines()
+              out = []
+              allowed = f"localhost,127.0.0.1,backend,15.206.76.196,{frontend_domain},{backend_domain}"
+              cors = f"https://{frontend_domain},http://{frontend_domain},http://localhost:5173"
+              for line in lines:
+                  if line.startswith("DJANGO_ALLOWED_HOSTS="):
+                      out.append(f"DJANGO_ALLOWED_HOSTS={allowed}")
+                  elif line.startswith("CORS_ALLOWED_ORIGINS="):
+                      out.append(f"CORS_ALLOWED_ORIGINS={cors}")
+                  else:
+                      out.append(line)
+              env_path.write_text("\n".join(out) + "\n")
+
+          caddy_path = Path("/home/ubuntu/app/Caddyfile")
+          content = caddy_path.read_text()
+          start_marker = "# BEGIN FUELROUTE"
+          end_marker = "# END FUELROUTE"
+          block = (
+              f"{start_marker}\n"
+              f"{backend_domain} {{\n"
+              f"    reverse_proxy 172.18.0.1:8001\n"
+              f"}}\n\n"
+              f"{frontend_domain} {{\n"
+              f"    reverse_proxy 172.18.0.1:8085\n"
+              f"}}\n"
+              f"{end_marker}"
+          )
+          if start_marker in content and end_marker in content:
+              pre = content.split(start_marker)[0].rstrip()
+              post = content.split(end_marker, 1)[1].lstrip()
+              updated = f"{pre}\n\n{block}" + (f"\n\n{post}" if post else "\n")
+          else:
+              updated = content.rstrip() + f"\n\n{block}\n"
+          caddy_path.write_text(updated)
+          PY
+
+          docker compose -f docker-compose.prod.yml pull
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans
+          docker exec fuelroute-prod-backend python manage.py migrate --noinput
+          docker exec lunchbari-prod-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+          docker exec lunchbari-prod-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+          docker image prune -f
+
+          for i in $(seq 1 15); do
+            if curl -fsS -H "Host: ${BACKEND_DOMAIN}" http://127.0.0.1:8001/api/v1/health/ | grep -q '"status":"ok"'; then
+              echo "Backend health check passed."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend health check failed."
+          exit 1
+          REMOTE

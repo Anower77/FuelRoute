@@ -29,6 +29,10 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
+# Trust reverse-proxy headers (Caddy / Nginx) for HTTPS & Host forwarding
+USE_X_FORWARDED_HOST = True
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 
 # Application definition
 

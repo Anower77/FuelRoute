@@ -302,9 +302,13 @@ See [docs/assessment-demo.md](docs/assessment-demo.md) for the five-minute Loom 
 2. **`build-and-push`:** Builds and pushes `anower77/fuelroute:backend` and `anower77/fuelroute:frontend` (plus commit SHA tags) on `main`.
 3. **`deploy`:** Connects via SSH to `/home/ubuntu/FuelRoute`, updates `main`, pulls the new images, runs `docker compose -f docker-compose.prod.yml up -d`, applies migrations, and verifies `http://127.0.0.1:8085/api/v1/health/`.
 
-Required GitHub Repository Secrets (**Settings → Secrets and variables → Actions**):
+Required GitHub Repository Secrets (**Settings → Secrets and variables → Actions → Secrets**):
 - `DOCKERHUB_USERNAME` (e.g., `anower77`)
 - `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token with Read/Write permissions)
 - `SERVER_HOST` (e.g., `15.206.76.196`)
 - `SERVER_USER` (e.g., `ubuntu`)
 - `SERVER_SSH_KEY` (contents of your private `.pem` SSH key — never commit `server.pem` to Git)
+
+Required/Configurable GitHub Repository Variables (**Settings → Secrets and variables → Actions → Variables**):
+- `FRONTEND_DOMAIN` (e.g., `fuelroute.15.206.76.196.sslip.io` or your custom frontend subdomain pointing to `15.206.76.196`)
+- `BACKEND_DOMAIN` (e.g., `api.fuelroute.15.206.76.196.sslip.io` or your custom backend subdomain pointing to `15.206.76.196`)
