@@ -95,6 +95,6 @@ flowchart TD
 | --- | --- | --- |
 | **D1: `stations_fuel_station`** | PostgreSQL 16 | `opis_id`, `name`, `address`, `city`, `state`, `rack_id`, `retail_price`, `latitude`, `longitude`, `geocoding_status` |
 | **D2: `stations_geocoding_cache`** | PostgreSQL 16 | `address_key`, `latitude`, `longitude`, `precision`, `status`, `attempt_count` |
-| **D3: Django Cache** | `LocMemCache` (configurable) | Geocode entries (`7d` TTL) and ORS `LineString` routes (`1h` TTL) |
+| **D3: Django Cache** | PostgreSQL `DatabaseCache` (`fuelroute_api_cache`) | Geocode entries (`7d` TTL) and ORS `LineString` routes (`1h` TTL) |
 | **Corridor Candidates** | In-memory dataclass | `station_id`, `coordinates`, `price_per_gallon`, `mile_marker`, `distance_from_route_miles` |
 | **Plan Response** | HTTP JSON | `route`, `vehicle`, `fuel_summary`, `fuel_stops`, `assumptions` |

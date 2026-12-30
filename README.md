@@ -55,7 +55,7 @@ cd backend && python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py import_fuel_stations ../data/fuel-prices-for-be-assessment.csv
-python manage.py geocode_fuel_stations --limit 5
+python manage.py enrich_station_coordinates ../data/us_city_coordinates.csv
 
 # 3. Start API & Frontend
 .venv/bin/python manage.py runserver          # http://localhost:8000

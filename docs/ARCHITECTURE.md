@@ -85,5 +85,5 @@ flowchart TD
 
 1. **Vehicle Baseline:** `500`-mile range, `10` MPG (`50`-gallon tank), full tank at start, `0` excess fuel target at finish.
 2. **Corridor Proximity:** `distance_from_route_miles` is straight-line geodesic distance from the route polyline, not highway exit detour distance.
-3. **Offline Station Geocoding:** Only rows with `geocoding_status='success'` participate in route matching; public Nominatim rate limits (`>= 1.1s/req`) leave un-geocoded rows `pending` until batched offline.
-4. **Cache Persistence:** Default `LocMemCache` resets on restart; configure Redis or `DatabaseCache` for shared multi-worker persistence.
+3. **Station Coordinate Coverage:** All `7,505` U.S. stations are enriched offline using `us_city_coordinates.csv` (GeoNames city centroids) alongside higher-precision Nominatim highway-exit entries, requiring zero external calls during live route requests.
+4. **Shared PostgreSQL Cache:** Uses `DatabaseCache` (`fuelroute_api_cache`) so all Gunicorn workers share geocode and route caches across requests and container restarts.

@@ -2,13 +2,13 @@
   "info": {
     "name": "FuelRoute API v1",
     "_postman_id": "7f3a1c1b-9a20-4f7c-b39f-4e6e60a8d101",
-    "description": "FuelRoute REST API collection for health check, route calculation, and cost-optimal fuel-stop planning.",
+    "description": "FuelRoute REST API collection for health check, route calculation, and cost-optimal fuel-stop planning. Defaults to the live production API; switch {{base_url}} to http://localhost:8000/api/v1 for local development.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "base_url",
-      "value": "http://localhost:8000/api/v1"
+      "value": "https://api.fuelroute.15.206.76.196.sslip.io/api/v1"
     }
   ],
   "item": [
@@ -30,7 +30,7 @@
       }
     },
     {
-      "name": "Plan Optimal Fuel Route (Primary)",
+      "name": "Plan Optimal Fuel Route (NYC -> Chicago)",
       "request": {
         "method": "POST",
         "header": [
@@ -46,6 +46,56 @@
         "body": {
           "mode": "raw",
           "raw": "{\n  \"start\": \"New York, NY, USA\",\n  \"finish\": \"Chicago, IL, USA\",\n  \"corridor_miles\": 5.0\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/routes/plan/",
+          "host": ["{{base_url}}"],
+          "path": ["routes", "plan", ""]
+        }
+      }
+    },
+    {
+      "name": "Plan Optimal Fuel Route (Dallas -> Denver)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Dallas, TX, USA\",\n  \"finish\": \"Denver, CO, USA\",\n  \"corridor_miles\": 5.0\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/routes/plan/",
+          "host": ["{{base_url}}"],
+          "path": ["routes", "plan", ""]
+        }
+      }
+    },
+    {
+      "name": "Plan Short Single-Tank Route (Big Cabin -> Fort Smith)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Big Cabin, OK\",\n  \"finish\": \"Fort Smith, AR\",\n  \"corridor_miles\": 5.0\n}"
         },
         "url": {
           "raw": "{{base_url}}/routes/plan/",

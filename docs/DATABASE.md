@@ -85,9 +85,10 @@ flowchart TD
     CacheCheck -->|"Hit"| Ready["Insert with Coords"]:::db
     CacheCheck -->|"Miss"| Pend["Insert as Pending"]:::db
 
-    Pend --> Batch["geocode_fuel_stations"]:::proc
-    Batch -->|"Min 1.1s Delay"| Nom["Nominatim API"]:::ext
-    Nom -->|"Address or City Fallback"| Save["Update Cache & Station"]:::db
+    Pend --> Gaz["enrich_station_coordinates (GeoNames CSV)"]:::proc
+    Pend --> Batch["geocode_fuel_stations (Nominatim API)"]:::proc
+    Gaz -->|"100% City Coords"| Save["Update Cache & Station"]:::db
+    Batch -->|"Address Exit Coords"| Save
 ```
 
 ### OPIS Price Summary

@@ -1,9 +1,6 @@
 # FuelRoute Data Directory
 
-This directory is reserved for datasets and static geographic/reference files used in later phases of FuelRoute, such as:
+Reference and source datasets for U.S. fuel station pricing and coordinate enrichment:
 
-- U.S. fuel station locations and metadata
-- Historical or reference fuel price feeds
-- Highway corridor and state boundary reference files
-
-> **Note (Phase 1):** No datasets or data-ingestion pipelines are included in Phase 1. Large raw data files should not be committed directly to Git; document download or seeding steps here as they are introduced in subsequent phases.
+- `fuel-prices-for-be-assessment.csv` — Cleaned CSV export of the OPIS fuel price assessment spreadsheet (`8,151` raw rows; `7,505` valid U.S. rows across 48 states after excluding 620 Canadian rows and 26 exact duplicates).
+- `us_city_coordinates.csv` — Authoritative U.S. `(city, state)` centroid lookup (`3,813` entries) derived from the [GeoNames U.S. Postal Codes](https://download.geonames.org/export/zip/US.zip) dataset (CC-BY 4.0) for zero-API-call offline enrichment via `python manage.py enrich_station_coordinates`.

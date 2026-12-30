@@ -100,6 +100,25 @@ DATABASES = {
 }
 
 
+# Shared Cache — PostgreSQL DatabaseCache (shared across Gunicorn workers)
+CACHES = {
+    'default': {
+        'BACKEND': os.environ.get(
+            'DJANGO_CACHE_BACKEND',
+            'django.core.cache.backends.db.DatabaseCache',
+        ),
+        'LOCATION': os.environ.get(
+            'DJANGO_CACHE_LOCATION',
+            'fuelroute_api_cache',
+        ),
+        'TIMEOUT': int(os.environ.get('ROUTING_ROUTE_CACHE_TTL', '3600')),
+        'OPTIONS': {
+            'MAX_ENTRIES': int(os.environ.get('DJANGO_CACHE_MAX_ENTRIES', '10000')),
+        },
+    }
+}
+
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
