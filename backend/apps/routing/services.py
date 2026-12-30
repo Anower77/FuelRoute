@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from dataclasses import dataclass
 
 from django.conf import settings
 from django.core.cache import cache as default_cache
 
-from apps.routing.exceptions import RoutingValidationError
+from apps.routing.exceptions import (
+    LocationOutsideUSError,
+    RoutingValidationError,
+)
 from apps.routing.providers.base import (
     BaseRoutingProvider,
     GeocodedLocation,
@@ -27,6 +31,13 @@ logger = logging.getLogger(__name__)
 
 def _normalize_address_text(address: str) -> str:
     return ' '.join((address or '').strip().split())
+
+
+_NON_US_SUFFIX_RE = re.compile(
+    r'(?:^|[,\s])(canada|mexico|united kingdom|uk|england|scotland|wales|'
+    r'ireland|france|germany|spain|italy|australia|japan|china|india|brazil)\s*$',
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -94,6 +105,10 @@ class RouteCalculationService:
         metrics: ExternalCallMetrics,
     ) -> GeocodedLocation:
         cleaned = _normalize_address_text(raw_address)
+        if _NON_US_SUFFIX_RE.search(cleaned):
+            raise LocationOutsideUSError(
+                f"Location '{cleaned}' appears to be outside the United States."
+            )
         cache_key = self._geocode_cache_key(cleaned)
         cached = self.cache.get(cache_key)
 

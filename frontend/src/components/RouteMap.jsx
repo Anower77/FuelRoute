@@ -15,16 +15,15 @@ const DEFAULT_ZOOM = 4
 function createPinIcon(bgColor, borderColor, label) {
   return L.divIcon({
     className: 'fuelroute-map-pin',
-    html: `<div style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;background:${bgColor};border:2px solid ${borderColor};color:#020617;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.45);">${label}</div>`,
-    iconSize: [24, 24],
-    iconAnchor: [12, 12],
-    popupAnchor: [0, -12],
+    html: `<div style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:${bgColor};border:2px solid ${borderColor};color:#020617;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.45);">${label}</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+    popupAnchor: [0, -13],
   })
 }
 
 const startIcon = createPinIcon('#10b981', '#ecfdf5', 'A')
 const finishIcon = createPinIcon('#38bdf8', '#f0f9ff', 'B')
-const stationIcon = createPinIcon('#86efac', '#065f46', '$')
 
 function FitRouteBounds({ positions }) {
   const map = useMap()
@@ -42,7 +41,7 @@ function FitRouteBounds({ positions }) {
   return null
 }
 
-export default function RouteMap({ route, stations = [] }) {
+export default function RouteMap({ route, fuelStops = [] }) {
   const polylinePositions = useMemo(() => {
     const coords = route?.geometry?.coordinates
     if (!Array.isArray(coords)) return []
@@ -61,24 +60,24 @@ export default function RouteMap({ route, stations = [] }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold text-white">
-            Interactive U.S. Route &amp; Fuel Station Map
+            Interactive U.S. Route &amp; Fuel Stop Map
           </h2>
           <p className="text-xs text-slate-400">
-            Click any green fuel marker to view station details and proximity to route
+            Click any numbered fuel stop marker to inspect price, gallons purchased, and cost
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-slate-300">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-            Route / Start
+            Route / Start (A)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
-            Destination
+            Destination (B)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-300" />
-            Fuel Station
+            Recommended Stop
           </span>
         </div>
       </div>
@@ -127,32 +126,61 @@ export default function RouteMap({ route, stations = [] }) {
             </Marker>
           )}
 
-          {stations.map((station) => {
-            const [lon, lat] = station.coordinates
+          {fuelStops.map((stop) => {
+            const [lon, lat] = stop.coordinates
+            const stopIcon = createPinIcon(
+              '#86efac',
+              '#065f46',
+              String(stop.stop_number),
+            )
             return (
               <Marker
-                key={station.id}
+                key={`${stop.stop_number}-${stop.station_id}`}
                 position={[lat, lon]}
-                icon={stationIcon}
+                icon={stopIcon}
               >
                 <Popup>
-                  <div className="min-w-[190px] space-y-1 text-xs text-slate-900">
+                  <div className="min-w-[210px] space-y-1.5 text-xs text-slate-900">
                     <p className="font-semibold text-emerald-800">
-                      {station.name}
+                      Stop #{stop.stop_number}: {stop.name}
                     </p>
                     <p className="text-slate-700">
-                      {station.address}, {station.city}, {station.state}
+                      {stop.address}, {stop.city}, {stop.state}
                     </p>
-                    <div className="flex items-center justify-between border-t border-slate-200 pt-1">
-                      <span className="font-semibold text-slate-900">
-                        ${Number(station.retail_price).toFixed(3)} / gal
-                      </span>
-                      <span className="text-slate-600">
-                        {station.distance_from_route_miles} mi off route
-                      </span>
+                    <div className="grid grid-cols-2 gap-1 border-t border-slate-200 pt-1.5">
+                      <div>
+                        <span className="block text-[10px] text-slate-500">
+                          Price / gal
+                        </span>
+                        <span className="font-semibold">
+                          ${Number(stop.price_per_gallon).toFixed(3)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-slate-500">
+                          Purchased
+                        </span>
+                        <span className="font-semibold">
+                          {Number(stop.gallons_purchased).toFixed(2)} gal
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-slate-500">
+                          Stop Cost
+                        </span>
+                        <span className="font-semibold text-emerald-700">
+                          ${Number(stop.cost_usd).toFixed(2)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-slate-500">
+                          Off Route
+                        </span>
+                        <span>{stop.distance_from_route_miles} mi</span>
+                      </div>
                     </div>
                     <p className="text-[11px] text-slate-500">
-                      Approx. mile marker: {station.mile_marker} mi
+                      Mile marker: {stop.mile_marker} mi
                     </p>
                   </div>
                 </Popup>

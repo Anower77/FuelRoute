@@ -1,0 +1,83 @@
+{
+  "info": {
+    "name": "FuelRoute API v1",
+    "_postman_id": "7f3a1c1b-9a20-4f7c-b39f-4e6e60a8d101",
+    "description": "FuelRoute REST API collection for health check, route calculation, and cost-optimal fuel-stop planning.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000/api/v1"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/health/",
+          "host": ["{{base_url}}"],
+          "path": ["health", ""]
+        }
+      }
+    },
+    {
+      "name": "Plan Optimal Fuel Route (Primary)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"New York, NY, USA\",\n  \"finish\": \"Chicago, IL, USA\",\n  \"corridor_miles\": 5.0\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/routes/plan/",
+          "host": ["{{base_url}}"],
+          "path": ["routes", "plan", ""]
+        }
+      }
+    },
+    {
+      "name": "Calculate Route + Corridor Stations",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Big Cabin, OK\",\n  \"finish\": \"Fort Smith, AR\",\n  \"corridor_miles\": 5.0\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/routes/calculate/",
+          "host": ["{{base_url}}"],
+          "path": ["routes", "calculate", ""]
+        }
+      }
+    }
+  ]
+}

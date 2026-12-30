@@ -218,7 +218,7 @@ class RouteCalculationServiceAndEndpointTests(APITestCase):
 
     def _mock_urlopen_router(self, call_log: list[str]):
         def fake_urlopen(req, timeout=15):
-            if '/geocode/search' in req.full_url:
+            if '/pelias/v1/search' in req.full_url:
                 call_log.append('geocode')
                 query = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)
                 text = query['text'][0]
@@ -332,7 +332,15 @@ class RouteCalculationServiceAndEndpointTests(APITestCase):
             self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
             self.assertEqual(resp.json()['error']['code'], 'location_not_found')
 
-        # 2. Outside USA -> 400
+        # 2. Outside USA (both explicit non-US suffix and provider-returned non-US country) -> 400
+        resp_suffix = self.client.post(
+            self.url,
+            data={'start': 'Toronto, ON, Canada', 'finish': 'Chicago, IL, USA'},
+            format='json',
+        )
+        self.assertEqual(resp_suffix.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(resp_suffix.json()['error']['code'], 'location_outside_us')
+
         with patch(
             'urllib.request.urlopen',
             return_value=_FakeResponse(

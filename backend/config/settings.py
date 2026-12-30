@@ -175,7 +175,14 @@ GEOCODING_API_KEY = os.environ.get('GEOCODING_API_KEY', '')
 
 # OpenRouteService Routing & Geocoding Configuration (Phase 3)
 ORS_API_KEY = os.environ.get('ORS_API_KEY', '')
-ORS_BASE_URL = os.environ.get('ORS_BASE_URL', 'https://api.openrouteservice.org')
+ORS_BASE_URL = os.environ.get(
+    'ORS_BASE_URL',
+    'https://api.heigit.org/openrouteservice',
+)
+ORS_GEOCODE_URL = os.environ.get(
+    'ORS_GEOCODE_URL',
+    'https://api.heigit.org/pelias/v1/search',
+)
 ORS_PROFILE = os.environ.get('ORS_PROFILE', 'driving-car')
 ORS_TIMEOUT_SECONDS = float(os.environ.get('ORS_TIMEOUT_SECONDS', '15.0'))
 ROUTING_GEOCODE_CACHE_TTL = int(
@@ -191,4 +198,12 @@ DEFAULT_CORRIDOR_MILES = float(
 )
 MAX_CORRIDOR_MILES = float(
     os.environ.get('MAX_CORRIDOR_MILES', '50.0')
+)
+
+# Vehicle & Fuel Optimization Configuration (Phase 5)
+VEHICLE_MAX_RANGE_MILES = float(
+    os.environ.get('VEHICLE_MAX_RANGE_MILES', '500.0')
+)
+VEHICLE_FUEL_EFFICIENCY_MPG = float(
+    os.environ.get('VEHICLE_FUEL_EFFICIENCY_MPG', '10.0')
 )

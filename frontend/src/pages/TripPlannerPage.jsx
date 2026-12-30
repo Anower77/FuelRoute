@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import RouteMap from '../components/RouteMap'
-import { calculateRoute } from '../services/routeService'
+import { planRoute } from '../services/routeService'
 
 const CORRIDOR_OPTIONS = [5, 10, 25]
 
@@ -18,7 +18,7 @@ export default function TripPlannerPage() {
     const trimmedFinish = finish.trim()
 
     if (!trimmedStart || !trimmedFinish) {
-      setError('Please enter both a start location and a destination.')
+      setError('Please enter both a starting location and a destination.')
       return
     }
 
@@ -26,22 +26,24 @@ export default function TripPlannerPage() {
     setError(null)
 
     try {
-      const response = await calculateRoute({
+      const response = await planRoute({
         start: trimmedStart,
         finish: trimmedFinish,
         corridorMiles,
       })
       setResult(response)
     } catch (err) {
-      setError(err.message || 'Unable to calculate route.')
+      setError(err.message || 'Unable to plan optimal fuel route.')
     } finally {
       setLoading(false)
     }
   }
 
   const route = result?.route ?? null
-  const stations = result?.stations ?? []
-  const stationCount = result?.station_count ?? 0
+  const vehicle = result?.vehicle ?? null
+  const fuelSummary = result?.fuel_summary ?? null
+  const fuelStops = result?.fuel_stops ?? []
+  const assumptions = result?.assumptions ?? null
 
   return (
     <div className="space-y-6">
@@ -49,15 +51,15 @@ export default function TripPlannerPage() {
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-bold text-white">
-              U.S. Route &amp; Corridor Station Planner
+              U.S. Fuel-Optimal Route Planner
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              Calculate a driving route and inspect nearby fuel stations along
-              the corridor.
+              Calculate your U.S. driving route and find cost-optimal refueling
+              stops based on a 500-mile range and 10 MPG efficiency.
             </p>
           </div>
           <span className="inline-flex w-fit items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-            Phase 4 &bull; Corridor Matching
+            500 mi Range &bull; 10 MPG
           </span>
         </div>
 
@@ -77,7 +79,7 @@ export default function TripPlannerPage() {
               type="text"
               value={start}
               onChange={(e) => setStart(e.target.value)}
-              placeholder="e.g., Big Cabin, OK"
+              placeholder="e.g., New York, NY, USA"
               disabled={loading}
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none disabled:opacity-60"
             />
@@ -95,7 +97,7 @@ export default function TripPlannerPage() {
               type="text"
               value={finish}
               onChange={(e) => setFinish(e.target.value)}
-              placeholder="e.g., Fort Smith, AR"
+              placeholder="e.g., Chicago, IL, USA"
               disabled={loading}
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none disabled:opacity-60"
             />
@@ -129,7 +131,7 @@ export default function TripPlannerPage() {
               disabled={loading}
               className="w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {loading ? 'Calculating...' : 'Calculate Route'}
+              {loading ? 'Planning...' : 'Calculate Route'}
             </button>
           </div>
         </form>
@@ -147,118 +149,157 @@ export default function TripPlannerPage() {
       {loading && (
         <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-emerald-300 border-t-transparent" />
-          Calculating driving route and matching nearby fuel stations...
+          Resolving locations, calculating route, and optimizing fuel stops...
         </div>
       )}
 
-      {route ? (
-        <section className="grid gap-4 sm:grid-cols-3">
+      {route && fuelSummary ? (
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Total Route Distance
+              Route Summary
             </p>
             <p className="mt-1 text-2xl font-bold text-white">
               {route.distance_miles.toLocaleString()} mi
             </p>
             <p className="mt-0.5 text-xs text-slate-400">
-              {Math.round(route.distance_meters).toLocaleString()} meters
+              Est. {(route.duration_minutes / 60).toFixed(1)} hrs (
+              {Math.round(route.duration_minutes)} min)
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Estimated Drive Time
+              Fuel Consumption
             </p>
             <p className="mt-1 text-2xl font-bold text-white">
-              {route.duration_minutes.toLocaleString()} min
+              {fuelSummary.total_fuel_consumed_gallons.toLocaleString()} gal
             </p>
             <p className="mt-0.5 text-xs text-slate-400">
-              {(route.duration_minutes / 60).toFixed(1)} hours
+              {vehicle?.fuel_efficiency_mpg} MPG &bull;{' '}
+              {fuelSummary.total_fuel_purchased_gallons.toLocaleString()} gal
+              purchased en route
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Matching Fuel Stations
+              Recommended Stops
             </p>
-            <p className="mt-1 text-2xl font-bold text-emerald-400">
-              {stationCount}
+            <p className="mt-1 text-2xl font-bold text-white">
+              {fuelSummary.stops_count}
             </p>
             <p className="mt-0.5 text-xs text-slate-400">
-              Within {result.corridor_miles}-mile corridor
+              From {result.nearby_stations_count} station(s) in{' '}
+              {result.corridor_miles}-mi corridor
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+            <p className="text-xs font-medium uppercase tracking-wider text-emerald-300">
+              Total Estimated Fuel Cost
+            </p>
+            <p className="mt-1 text-2xl font-bold text-emerald-300">
+              ${Number(fuelSummary.total_fuel_cost_usd).toFixed(2)}
+            </p>
+            <p className="mt-0.5 text-xs text-emerald-200/80">
+              En-route refueling expenditure
             </p>
           </div>
         </section>
       ) : (
         !loading && (
           <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-4 py-4 text-sm text-slate-400">
-            Enter a U.S. start location and destination above and click{' '}
+            Enter a U.S. starting location and destination above and click{' '}
             <span className="font-semibold text-emerald-300">
               Calculate Route
             </span>{' '}
-            to render the driving corridor and nearby fuel stations.
+            to view the driving route, recommended fuel stops, and estimated
+            fuel expenditure.
           </div>
         )
       )}
 
-      <RouteMap route={route} stations={stations} />
+      <RouteMap route={route} fuelStops={fuelStops} />
 
       {route && (
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-white">
-                Stations Along Route ({stationCount})
+                Recommended Fuel Stops ({fuelStops.length})
               </h2>
               <p className="text-xs text-slate-400">
-                Ordered by approximate mile marker. Proximity reflects
-                straight-line geodesic distance from the route, not road detour
-                distance.
+                Ordered along the route using optimal partial refueling (500-mi
+                max range, 50-gal tank).
               </p>
             </div>
           </div>
 
-          {stations.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-400">
-              No geocoded fuel stations were found within{' '}
-              {result.corridor_miles} miles of this route. Try widening the
-              corridor radius or enriching more station coordinates.
+          {fuelStops.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-emerald-500/20 bg-slate-950/60 p-4 text-sm text-slate-300">
+              No refueling stops are required for this{' '}
+              {route.distance_miles.toLocaleString()}-mile trip because it is
+              within the vehicle&apos;s {vehicle?.max_range_miles}-mile single-tank
+              range.
             </div>
           ) : (
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-800 text-slate-400">
                   <tr>
+                    <th className="py-2 pr-4 font-medium">Stop</th>
                     <th className="py-2 pr-4 font-medium">Mile Marker</th>
                     <th className="py-2 pr-4 font-medium">Station</th>
                     <th className="py-2 pr-4 font-medium">Address</th>
-                    <th className="py-2 pr-4 font-medium">Price</th>
+                    <th className="py-2 pr-4 font-medium">Price / Gal</th>
+                    <th className="py-2 pr-4 font-medium">Gallons</th>
+                    <th className="py-2 pr-4 font-medium">Stop Cost</th>
                     <th className="py-2 font-medium">Off Route</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70 text-slate-200">
-                  {stations.map((station) => (
-                    <tr key={station.id} className="hover:bg-slate-800/40">
-                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-emerald-300">
-                        {station.mile_marker} mi
+                  {fuelStops.map((stop) => (
+                    <tr
+                      key={`${stop.stop_number}-${stop.station_id}`}
+                      className="hover:bg-slate-800/40"
+                    >
+                      <td className="whitespace-nowrap py-2.5 pr-4 font-semibold text-emerald-300">
+                        #{stop.stop_number}
+                      </td>
+                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-slate-300">
+                        {stop.mile_marker} mi
                       </td>
                       <td className="py-2.5 pr-4 font-medium text-white">
-                        {station.name}
+                        {stop.name}
                       </td>
                       <td className="py-2.5 pr-4 text-slate-300">
-                        {station.address}, {station.city}, {station.state}
+                        {stop.address}, {stop.city}, {stop.state}
                       </td>
-                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-emerald-300">
-                        ${Number(station.retail_price).toFixed(3)}
+                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-slate-200">
+                        ${Number(stop.price_per_gallon).toFixed(3)}
+                      </td>
+                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-slate-200">
+                        {Number(stop.gallons_purchased).toFixed(2)} gal
+                      </td>
+                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono font-semibold text-emerald-300">
+                        ${Number(stop.cost_usd).toFixed(2)}
                       </td>
                       <td className="whitespace-nowrap py-2.5 text-slate-400">
-                        {station.distance_from_route_miles} mi
+                        {stop.distance_from_route_miles} mi
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          )}
+
+          {assumptions?.notes && (
+            <p className="mt-4 border-t border-slate-800 pt-3 text-xs leading-relaxed text-slate-400">
+              <span className="font-medium text-slate-300">Assumptions:</span>{' '}
+              {assumptions.notes}
+            </p>
           )}
         </section>
       )}

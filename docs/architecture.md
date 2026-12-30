@@ -1,4 +1,4 @@
-# FuelRoute Architecture (Phases 1–4)
+# FuelRoute Architecture (Phases 1–5)
 
 ## Overview
 
@@ -137,7 +137,25 @@ The current environment runs `postgres:16-alpine` without the PostGIS extension 
 1. **Straight-line proximity vs. driving detour:** `distance_from_route_miles` measures straight-line geodesic distance from a station to the nearest point on the route polyline—**not** actual driving detour distance via highway ramps and local roads.
 2. **Coordinate coverage:** Only `FuelStation` records with populated coordinates (`geocoding_status='success'`) can be matched; un-geocoded (`pending` / `failed`) stations are skipped until enriched.
 3. **Multiple price rows per OPIS ID:** Because Phase 2 preserves distinct price entries for repeated `OPIS Truckstop ID`s, a single physical station with multiple price quotes appears once per database row until Phase 5 fuel-stop optimization.
-4. **No fuel-stop optimization yet:** Refueling stop selection and total trip fuel cost calculations are deferred to Phase 5.
+4. **Fuel-stop optimization:** Implemented in Phase 5 (`apps.optimization` + `POST /api/v1/routes/plan/`).
+
+---
+
+## Phase 5: Fuel-Stop Optimization & End-to-End Integration (`apps.optimization` + `apps.api` + `frontend/`)
+
+### 1. Optimization Engine (`apps/optimization/services.py`)
+
+`optimize_fuel_stops(...)` is a pure-Python Dijkstra shortest-path solver over discrete optimal tank states `(station_index, remaining_fuel_miles)` (decoupled from Django views and ORM):
+
+- **Vehicle parameters:** `VEHICLE_MAX_RANGE_MILES = 500.0`, `VEHICLE_FUEL_EFFICIENCY_MPG = 10.0` (`50.0`-gallon tank capacity).
+- **Short trips (`<= 500` mi):** Returns `0` refueling stops (`total_fuel_cost_usd = 0.0`, `total_fuel_consumed_gallons = distance / 10.0`).
+- **Multi-stop trips (`> 500` mi):** Evaluates reachable stops within `max_range_miles`, choosing exact partial refueling (to reach a cheaper downstream station or destination with `0` remaining fuel) vs. filling to full tank before costlier stretches.
+- **Infeasible routes:** Any gap `> 500` miles (or empty corridor) raises `InfeasibleRouteError` (`HTTP 422`), never recommending unreachable stations or fabricating data.
+- **Co-located duplicates:** Stations sharing identical coordinates collapse to the lowest valid retail price at that site.
+
+### 2. Primary Endpoint: `POST /api/v1/routes/plan/`
+
+Composes `RouteCalculationService` -> `find_stations_along_route` -> `optimize_fuel_stops` in `apps/api/services.py` (`1` DB query, `0` per-station routing API calls, reusing independent geocode & route caches).
 
 ---
 
@@ -162,7 +180,8 @@ backend/apps/routing/
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ORS_API_KEY` | `""` | Server-only OpenRouteService API key (never exposed to frontend) |
-| `ORS_BASE_URL` | `https://api.openrouteservice.org` | OpenRouteService base URL |
+| `ORS_BASE_URL` | `https://api.heigit.org/openrouteservice` | HeiGIT OpenRouteService base URL |
+| `ORS_GEOCODE_URL` | `https://api.heigit.org/pelias/v1/search` | HeiGIT Pelias geocoding endpoint URL |
 | `ORS_PROFILE` | `driving-car` | Directions routing profile |
 | `ORS_TIMEOUT_SECONDS` | `15.0` | HTTP request timeout in seconds |
 | `ROUTING_GEOCODE_CACHE_TTL` | `604800` | Geocode cache TTL in seconds (7 days) |
@@ -170,7 +189,7 @@ backend/apps/routing/
 
 ### 3. External API Integration & Call Strategy
 
-- **Geocoding (`GET /geocode/search`):** Uses `boundary.country=US` and `size=1`. Because OpenRouteService/Pelias `/geocode/search` does not support batching multiple addresses in one request, resolving two uncached addresses takes **2** geocoding requests (`start` and `finish`), followed by **1** `POST /v2/directions/driving-car/geojson` request (**3 external calls total on a completely cold route**).
+- **Geocoding (`GET /pelias/v1/search`):** Uses `boundary.country=US` and `size=1`. Because HeiGIT Pelias `/pelias/v1/search` does not support batching multiple addresses in one request, resolving two uncached addresses takes **2** geocoding requests (`start` and `finish`), followed by **1** `POST /openrouteservice/v2/directions/driving-car/geojson` request (**3 external calls total on a completely cold route**).
 - **Independent Caching:**
   - Geocoding results are cached independently under `routing:geocode:v1:<sha256>` (7-day default TTL). Repeat or reverse trips (e.g., `Chicago -> New York` after `New York -> Chicago`) reuse cached coordinates (**0** geocoding calls, **1** directions call).
   - Route results are cached under `routing:route:v1:<provider>:<profile>:<lon1>,<lat1>:<lon2>,<lat2>` (1-hour default TTL), yielding **0** external calls on repeat requests for the same corridor.

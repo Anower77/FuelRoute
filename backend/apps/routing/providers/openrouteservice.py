@@ -68,6 +68,7 @@ class OpenRouteServiceProvider(BaseRoutingProvider):
         self,
         api_key: str | None = None,
         base_url: str | None = None,
+        geocode_url: str | None = None,
         profile: str | None = None,
         timeout_seconds: float | None = None,
         opener: Callable | None = None,
@@ -80,7 +81,20 @@ class OpenRouteServiceProvider(BaseRoutingProvider):
         self.base_url = (
             base_url
             if base_url is not None
-            else getattr(settings, 'ORS_BASE_URL', 'https://api.openrouteservice.org')
+            else getattr(
+                settings,
+                'ORS_BASE_URL',
+                'https://api.heigit.org/openrouteservice',
+            )
+        ).rstrip('/')
+        self.geocode_url = (
+            geocode_url
+            if geocode_url is not None
+            else getattr(
+                settings,
+                'ORS_GEOCODE_URL',
+                'https://api.heigit.org/pelias/v1/search',
+            )
         ).rstrip('/')
         self.profile = (
             profile
@@ -164,7 +178,7 @@ class OpenRouteServiceProvider(BaseRoutingProvider):
             'boundary.country': 'US',
             'size': 1,
         })
-        url = f'{self.base_url}/geocode/search?{params}'
+        url = f'{self.geocode_url}?{params}'
         request = urllib.request.Request(
             url,
             method='GET',
