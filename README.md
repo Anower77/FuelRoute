@@ -286,3 +286,25 @@ npm run build
 ## 12. Assessment Demo Script
 
 See [docs/assessment-demo.md](docs/assessment-demo.md) for the five-minute Loom presentation script and demo sequence.
+
+---
+
+## 13. Production Docker & CI/CD Pipeline
+
+### Production Images (`docker-compose.prod.yml`)
+
+- **`anower77/fuelroute:backend`** ([backend/Dockerfile.prod](backend/Dockerfile.prod)): Python 3.12 + Django + Gunicorn (`3` workers), running migrations on startup.
+- **`anower77/fuelroute:frontend`** ([frontend/Dockerfile.prod](frontend/Dockerfile.prod) + [frontend/nginx.conf](frontend/nginx.conf)): Multi-stage Vite build served by Nginx 1.27 Alpine, proxying `/api/` to `backend:8000` (port `8085` by default).
+
+### GitHub Actions Workflow ([.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml))
+
+1. **`test`:** Runs Django checks & all 43 tests against PostgreSQL 16 + `oxlint` & `vite build`.
+2. **`build-and-push`:** Builds and pushes `anower77/fuelroute:backend` and `anower77/fuelroute:frontend` (plus commit SHA tags) on `main`.
+3. **`deploy`:** Connects via SSH to `/home/ubuntu/FuelRoute`, updates `main`, pulls the new images, runs `docker compose -f docker-compose.prod.yml up -d`, applies migrations, and verifies `http://127.0.0.1:8085/api/v1/health/`.
+
+Required GitHub Repository Secrets (**Settings → Secrets and variables → Actions**):
+- `DOCKERHUB_USERNAME` (e.g., `anower77`)
+- `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token with Read/Write permissions)
+- `SERVER_HOST` (e.g., `15.206.76.196`)
+- `SERVER_USER` (e.g., `ubuntu`)
+- `SERVER_SSH_KEY` (contents of your private `.pem` SSH key — never commit `server.pem` to Git)

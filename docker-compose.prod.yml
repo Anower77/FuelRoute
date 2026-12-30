@@ -1,0 +1,62 @@
+name: fuelroute-prod
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: fuelroute-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fuelroute}
+      POSTGRES_USER: ${POSTGRES_USER:-fuelroute_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fuelroute_dev_password}
+    volumes:
+      - fuelroute_prod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fuelroute_user} -d ${POSTGRES_DB:-fuelroute}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: anower77/fuelroute:backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: fuelroute-prod-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+    ports:
+      - "${FUELROUTE_BACKEND_PORT:-8001}:8000"
+    volumes:
+      - ./data:/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  frontend:
+    image: anower77/fuelroute:frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: fuelroute-prod-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FUELROUTE_PORT:-8085}:80"
+
+volumes:
+  fuelroute_prod_pgdata:
